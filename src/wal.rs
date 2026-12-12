@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 
-use crate::cache::Cache;
-use crate::image::{ImageLimits, SnapshotRef, WalImage, check_limit};
-use crate::store::{CondGet, CondPut, ObjectStore, Stored, unique_id};
+use crate::cache::{Cache, ReadBody};
+use crate::image::{ImageLimits, SnapshotRef, WalImage, check_limit, snapshot_lsn};
+use crate::store::{CondGet, CondPut, ObjectStore, unique_id};
 use crate::{Entry, Lsn, MutationOutcome, ReconcileBatch, WalApp, WalError, WalStats, WriteError};
 
 /// Bound on re-reading the WAL when a concurrent compaction keeps replacing
@@ -99,18 +99,28 @@ impl Options {
         Ok(())
     }
 
+    /// Build a predicate for keys eligible for an **offline** orphan sweep.
+    /// Stop all writers and wait for all backend mutations (including delayed
+    /// uncertain requests) to settle before fetching the authoritative WAL
+    /// bytes for this prefix. Keep writers stopped through deletion. Never
+    /// pass a cached image. An error must abort the sweep.
+    pub fn offline_sweep_filter<'a>(
+        &'a self,
+        wal: &[u8],
+    ) -> Result<impl Fn(&str) -> bool + 'a, WalError> {
+        let live = WalImage::decode_for(wal, self.limits(), &self.prefix)?.snapshot;
+        Ok(move |key: &str| {
+            snapshot_lsn(&self.prefix, key).is_some()
+                && live.as_ref().is_none_or(|sr| sr.key() != key)
+        })
+    }
+
     fn wal_key(&self) -> String {
         format!("{}wal", self.prefix)
     }
 }
 
-/// A completed compaction waiting to be installed by the writer's next PUT.
-struct Fold {
-    key: String,
-    lsn: Lsn,
-}
-
-impl Fold {
+impl SnapshotRef {
     /// Whether this fold covers a prefix of the image's live entries — the
     /// condition for riding on the next PUT. Negated, it means the image has
     /// moved past the fold.
@@ -120,7 +130,7 @@ impl Fold {
 }
 
 enum CompactOutcome {
-    Done(Fold),
+    Done(SnapshotRef),
     Failed(String),
 }
 
@@ -156,7 +166,7 @@ pub struct MaintenanceStatus {
 enum Compaction {
     Idle,
     Running(CompactionTask),
-    Ready(Fold),
+    Ready(SnapshotRef),
     Installed,
     Superseded,
     Failed(String),
@@ -179,8 +189,7 @@ impl From<WalError> for InstallError {
 }
 
 /// What a refresh did: whether the image advanced, and the snapshot ref it
-/// stopped pointing at. The superseded object is unreachable from the WAL,
-/// so a writer collects it; a replica only drops its cached copy.
+/// stopped pointing at. Only writers collect superseded objects.
 struct Refreshed {
     changed: bool,
     superseded: Option<SnapshotRef>,
@@ -217,7 +226,7 @@ fn fetch_snapshot(
     store: &dyn ObjectStore,
     key: &str,
     max_bytes: usize,
-) -> Result<Option<Vec<u8>>, WalError> {
+) -> Result<Option<ReadBody>, WalError> {
     if let Some(bytes) = cache.load_snapshot(key, max_bytes) {
         check_limit("snapshot bytes", bytes.len(), max_bytes)?;
         return Ok(Some(bytes));
@@ -226,7 +235,7 @@ fn fetch_snapshot(
         Some(s) => {
             check_limit("snapshot bytes", s.data.len(), max_bytes)?;
             cache.save_snapshot(key, &s.data);
-            Ok(Some(s.data))
+            Ok(Some(s.data.into()))
         }
         None => Ok(None),
     }
@@ -265,59 +274,57 @@ impl<A: WalApp> Core<A> {
                 &wal_key,
             ),
         };
-        // A cached image that no longer decodes is not offered as a cache
-        // entry at all, so the store copy is fetched instead.
-        let cached = cache
-            .load_wal(opts.max_image_bytes)
-            .filter(|(_, image)| WalImage::decode(image, opts.limits()).is_ok());
+        let mut cached = cache.load_wal(opts.max_image_bytes);
         let mut missing_snapshot = None;
         for _ in 0..MAX_RACES {
-            let stored =
-                match store.get_if_changed(&wal_key, cached.as_ref().map(|(e, _)| e.as_str()))? {
-                    CondGet::NotModified => {
-                        let (etag, data) = cached.clone().ok_or_else(|| {
-                            WalError::Store(
-                                crate::StoreError::new("unconditional GET returned NotModified")
-                                    .with_context(crate::StoreOperation::Get, &wal_key, None)
-                                    .not_applied(),
-                            )
-                        })?;
-                        Stored { data, etag }
+            // Offer the checkpoint once. A stale frame is released before
+            // decoding, and all retries fetch an authoritative body.
+            let validator = cached.as_ref().map(|(tag, _)| tag.as_str());
+            let response = store.get_if_changed(&wal_key, validator)?;
+            let (etag, data, hit) = match (response, cached.take()) {
+                (CondGet::NotModified, Some((etag, data))) => (etag, data, true),
+                (CondGet::NotModified, None) => {
+                    return Err(WalError::Store(
+                        crate::StoreError::new("unconditional GET returned NotModified")
+                            .with_context(crate::StoreOperation::Get, &wal_key, None)
+                            .not_applied(),
+                    ));
+                }
+                (CondGet::Changed(s), _) => (s.etag, s.data.into(), false),
+                (CondGet::Missing, _) if create_if_missing => {
+                    let data = WalImage::empty().encode(opts.limits())?;
+                    match store.put_if_match(&wal_key, None, &data)? {
+                        CondPut::Ok { etag } => (etag, data.into(), false),
+                        CondPut::PreconditionFailed => continue,
                     }
-                    CondGet::Changed(s) => s,
-                    CondGet::Missing if create_if_missing => {
-                        let data = WalImage::empty().encode(opts.limits())?;
-                        match store.put_if_match(&wal_key, None, &data)? {
-                            CondPut::Ok { etag } => Stored { data, etag },
-                            // Lost the creation race; re-read whoever won.
-                            CondPut::PreconditionFailed => continue,
-                        }
-                    }
-                    CondGet::Missing => {
-                        let state = app.init();
-                        cache.retain_snapshot(None);
-                        return Ok(Self {
-                            app,
-                            store,
-                            opts,
-                            cache,
-                            state,
-                            image: WalImage::empty(),
-                            etag: None,
-                            image_len: 0,
-                            cache_dirty: false,
-                        });
-                    }
-                };
-            let image = WalImage::decode(&stored.data, opts.limits())?;
+                }
+                (CondGet::Missing, _) => {
+                    let state = app.init();
+                    return Ok(Self {
+                        app,
+                        store,
+                        opts,
+                        cache,
+                        state,
+                        image: WalImage::empty(),
+                        etag: None,
+                        image_len: 0,
+                        cache_dirty: false,
+                    });
+                }
+            };
+            let image = match WalImage::decode_for(&data, opts.limits(), &opts.prefix) {
+                Err(_) if hit => continue,
+                result => result?,
+            };
             let mut state = match &image.snapshot {
                 None => app.init(),
                 Some(sr) => {
-                    match fetch_snapshot(&cache, store.as_ref(), &sr.key, opts.max_snapshot_bytes)?
+                    match fetch_snapshot(&cache, store.as_ref(), sr.key(), opts.max_snapshot_bytes)?
                     {
                         Some(bytes) => app.restore(&bytes)?,
                         None => {
-                            record_missing_snapshot(&mut missing_snapshot, &stored.etag, &sr.key)?;
+                            record_missing_snapshot(&mut missing_snapshot, &etag, sr.key())?;
                             continue;
                         }
                     }
@@ -337,9 +344,7 @@ impl<A: WalApp> Core<A> {
                 image_len: 0,
                 cache_dirty: false,
             };
-            core.cache
-                .retain_snapshot(core.image.snapshot.as_ref().map(|sr| sr.key.as_str()));
-            core.record_image_put(stored.etag, &stored.data);
+            core.record_image(etag, &data, hit);
             return Ok(core);
         }
         Err(WalError::Contention {
@@ -349,11 +354,12 @@ impl<A: WalApp> Core<A> {
     }
 
     /// The one place an accepted image version is recorded: cache, etag, size.
-    fn record_image_put(&mut self, etag: String, data: &[u8]) {
-        if self.opts.cache_policy == CachePolicy::EveryCommit {
+    fn record_image(&mut self, etag: String, data: &[u8], cached: bool) {
+        if !cached && self.opts.cache_policy == CachePolicy::EveryCommit {
             self.cache.save_wal(&etag, data);
         }
-        self.cache_dirty = self.opts.cache_policy == CachePolicy::OnFlush && self.cache.enabled();
+        self.cache_dirty =
+            !cached && self.opts.cache_policy == CachePolicy::OnFlush && self.cache.enabled();
         self.image_len = data.len() as u64;
         self.etag = Some(etag);
     }
@@ -372,8 +378,7 @@ impl<A: WalApp> Core<A> {
 
     /// Pull the latest WAL image and advance the state. When entries we never
     /// applied have been folded away, rebuilds the state from the snapshot,
-    /// and the snapshot the image leaves behind is dropped from the cache and
-    /// reported to the caller.
+    /// and reports the superseded snapshot to the caller.
     fn refresh(&mut self) -> Result<Refreshed, WalError> {
         let unchanged = Refreshed {
             changed: false,
@@ -399,7 +404,8 @@ impl<A: WalApp> Core<A> {
                 }
                 CondGet::Changed(s) => s,
             };
-            let remote = WalImage::decode(&stored.data, self.opts.limits())?;
+            let remote = WalImage::decode_for(&stored.data, self.opts.limits(), &self.opts.prefix)?;
+            self.image.validate_successor(&remote)?;
             let my_next = self.image.next_lsn();
             if remote.first_lsn() <= my_next {
                 for (lsn, entry) in remote.entries_from(my_next) {
@@ -412,11 +418,11 @@ impl<A: WalApp> Core<A> {
                 let Some(bytes) = fetch_snapshot(
                     &self.cache,
                     self.store.as_ref(),
-                    &sr.key,
+                    sr.key(),
                     self.opts.max_snapshot_bytes,
                 )?
                 else {
-                    record_missing_snapshot(&mut missing_snapshot, &stored.etag, &sr.key)?;
+                    record_missing_snapshot(&mut missing_snapshot, &stored.etag, sr.key())?;
                     continue;
                 };
                 let mut state = self.app.restore(&bytes)?;
@@ -425,17 +431,13 @@ impl<A: WalApp> Core<A> {
                 }
                 self.state = state;
             }
-            let superseded = self.image.snapshot.clone().filter(|old| {
-                remote
-                    .snapshot
-                    .as_ref()
-                    .is_none_or(|new| new.key != old.key)
-            });
-            if let Some(old) = &superseded {
-                self.cache.remove_snapshot(&old.key);
-            }
+            let superseded = self
+                .image
+                .snapshot
+                .clone()
+                .filter(|old| remote.snapshot.as_ref().is_none_or(|new| new != old));
             self.image = remote;
-            self.record_image_put(stored.etag, &stored.data);
+            self.record_image(stored.etag, &stored.data, false);
             return Ok(Refreshed {
                 changed: true,
                 superseded,
@@ -464,7 +466,7 @@ impl<A: WalApp> Core<A> {
 pub struct WalTier<A: WalApp> {
     core: Core<A>,
     compaction: Compaction,
-    garbage: VecDeque<String>,
+    garbage: VecDeque<SnapshotRef>,
     garbage_overflowed: u64,
     garbage_error: Option<String>,
 }
@@ -485,7 +487,9 @@ impl<A: WalApp> WalTier<A> {
     /// Append one entry and return its LSN. Uses whole-batch reconciliation but
     /// rejects a replacement containing anything other than one entry.
     pub fn write(&mut self, entry: impl Into<Vec<u8>>) -> Result<Lsn, WriteError> {
-        Ok(self.append(vec![entry.into()], true)?.start)
+        Ok(self
+            .append(vec![entry.into()], true, A::reconcile_batch)?
+            .start)
     }
 
     /// Append an atomic batch in one CAS and return the final accepted range.
@@ -497,15 +501,34 @@ impl<A: WalApp> WalTier<A> {
         &mut self,
         entries: Vec<Vec<u8>>,
     ) -> Result<std::ops::Range<Lsn>, WriteError> {
-        self.append(entries, false)
+        self.append(entries, false, A::reconcile_batch)
+    }
+
+    /// Build an atomic batch from committed state and captured request intent.
+    /// Runs once initially and again after each confirmed conflict with an
+    /// attempt remaining. This replaces [`WalApp::reconcile_batch`] for this call.
+    /// The builder must be deterministic and free of external effects.
+    ///
+    /// An empty batch returns an empty range without a PUT or a freshness check.
+    /// After contention, retry with the original intent. An uncertain PUT stops
+    /// immediately and [`WriteError::entries`] retains the final candidate.
+    pub fn write_batch_with(
+        &mut self,
+        mut prepare: impl FnMut(&A::State) -> Vec<Vec<u8>>,
+    ) -> Result<std::ops::Range<Lsn>, WriteError> {
+        let entries = prepare(self.state());
+        self.append(entries, false, |_, state, _| {
+            ReconcileBatch::Replace(prepare(state))
+        })
     }
 
     fn append(
         &mut self,
         mut entries: Vec<Vec<u8>>,
         single: bool,
+        mut reconcile: impl FnMut(&A, &A::State, &[Vec<u8>]) -> ReconcileBatch,
     ) -> Result<std::ops::Range<Lsn>, WriteError> {
-        self.sync_compaction();
+        self.integrate_compaction();
         for attempt in 1..=self.core.opts.max_write_attempts {
             let first = self.core.image.next_lsn();
             if entries.is_empty() {
@@ -514,10 +537,15 @@ impl<A: WalApp> WalTier<A> {
             match self.try_install(&entries) {
                 Ok(true) => {
                     let count = entries.len() as u64;
-                    for (i, entry) in entries.into_iter().enumerate() {
+                    for (i, mut entry) in entries.into_iter().enumerate() {
                         self.core
                             .app
                             .apply(&mut self.core.state, first + i as u64, &entry);
+                        // The caller may have reserved far more than the
+                        // encoded entry length. Only trim accepted buffers.
+                        if entry.capacity() > entry.len().saturating_mul(2) {
+                            entry.shrink_to_fit();
+                        }
                         self.core.image.entries.push_back(entry);
                     }
                     self.maybe_trigger_compaction();
@@ -544,7 +572,7 @@ impl<A: WalApp> WalTier<A> {
                     outcome: MutationOutcome::NotApplied,
                 });
             }
-            match self.core.app.reconcile_batch(&self.core.state, &entries) {
+            match reconcile(&self.core.app, &self.core.state, &entries) {
                 ReconcileBatch::Retry => {}
                 ReconcileBatch::Replace(replacement) => {
                     entries = replacement;
@@ -600,18 +628,27 @@ impl<A: WalApp> WalTier<A> {
     /// Pull changes other instances have written. Returns whether anything
     /// changed.
     pub fn refresh(&mut self) -> Result<bool, WalError> {
-        self.sync_compaction();
+        self.integrate_compaction();
+        self.refresh_image()
+    }
+
+    fn refresh_image(&mut self) -> Result<bool, WalError> {
         let refreshed = self.core.refresh()?;
-        self.discard_superseded_fold();
-        self.queue_superseded(refreshed.superseded);
+        if refreshed.changed {
+            self.revalidate_fold();
+            if let Some(old) = refreshed.superseded {
+                self.queue_obsolete(old);
+            }
+        }
         Ok(refreshed.changed)
     }
 
     /// Start a compaction regardless of `should_compact`. False means work is
-    /// running/ready, no entries need folding, or thread creation failed (visible
-    /// through `compaction_status`). Starting new work clears a previous failure.
+    /// running/ready, no entries need folding, or preparation failed (including
+    /// an impossible reference size, visible through `compaction_status`).
+    /// Starting new work clears a previous failure.
     pub fn compact_now(&mut self) -> bool {
-        self.sync_compaction();
+        self.integrate_compaction();
         if self.compaction_running()
             || self.has_pending_fold()
             || self.core.image.entries.is_empty()
@@ -630,13 +667,12 @@ impl<A: WalApp> WalTier<A> {
             });
             self.finish_compaction(outcome);
         }
-        self.discard_superseded_fold();
         self.current_compaction_status()
     }
 
     /// Observe completed background work without waiting for running work.
     pub fn compaction_status(&mut self) -> Result<CompactionStatus, WalError> {
-        self.sync_compaction();
+        self.integrate_compaction();
         self.current_compaction_status()
     }
 
@@ -678,8 +714,8 @@ impl<A: WalApp> WalTier<A> {
     /// Delete queued, proven-obsolete snapshots. A failed DELETE remains queued
     /// for retry, including ambiguous failures. Never called by append/refresh.
     pub fn collect_garbage(&mut self) -> Result<GarbageStatus, crate::StoreError> {
-        while let Some(key) = self.garbage.front() {
-            if let Err(error) = self.core.store.delete(key) {
+        while let Some(snapshot) = self.garbage.front() {
+            if let Err(error) = self.core.store.delete(snapshot.key()) {
                 self.garbage_error = Some(error.to_string());
                 return Err(error);
             }
@@ -689,7 +725,7 @@ impl<A: WalApp> WalTier<A> {
         Ok(self.garbage_status())
     }
 
-    fn queue_obsolete(&mut self, key: String) {
+    fn queue_obsolete(&mut self, key: SnapshotRef) {
         if self.garbage.contains(&key) {
             return;
         }
@@ -761,13 +797,9 @@ impl<A: WalApp> WalTier<A> {
             Compaction::Ready(f) => {
                 debug_assert!(f.applies_to(&self.core.image));
                 let skip = (f.lsn + 1 - self.core.image.first_lsn()) as usize;
-                let sr = SnapshotRef {
-                    key: f.key.clone(),
-                    lsn: f.lsn,
-                };
                 self.core
                     .image
-                    .encode_view(Some(&sr), skip, extra, self.core.opts.limits())?
+                    .encode_view(Some(f), skip, extra, self.core.opts.limits())?
             }
             _ => self
                 .core
@@ -788,14 +820,12 @@ impl<A: WalApp> WalTier<A> {
                 source: WalError::Store(source),
             })? {
             CondPut::Ok { etag } => {
-                self.core.record_image_put(etag, &data);
+                self.core.record_image(etag, &data, false);
                 self.install_pending_fold();
                 Ok(true)
             }
             CondPut::PreconditionFailed => {
-                let refreshed = self.core.refresh()?;
-                self.discard_superseded_fold();
-                self.queue_superseded(refreshed.superseded);
+                self.refresh_image()?;
                 Ok(false)
             }
         }
@@ -816,65 +846,43 @@ impl<A: WalApp> WalTier<A> {
         for _ in 0..=(f.lsn - image.first_lsn()) {
             image.entries.pop_front();
         }
-        let old = image.snapshot.replace(SnapshotRef {
-            key: f.key.clone(),
-            lsn: f.lsn,
-        });
-        if let Some(old) = old
-            && old.key != f.key
-        {
-            self.core.cache.remove_snapshot(&old.key);
-            self.queue_obsolete(old.key);
+        if let Some(old) = image.snapshot.replace(f) {
+            self.queue_obsolete(old);
         }
     }
 
-    /// Queue a snapshot object the WAL has stopped referencing — ours when
-    /// an install PUT landed but reported failure, or a remote writer's that
-    /// its own fold replaced. Idempotent: whoever folded may have collected
-    /// it already.
-    fn queue_superseded(&mut self, superseded: Option<SnapshotRef>) {
-        if let Some(sr) = superseded {
-            self.queue_obsolete(sr.key);
-        }
-    }
-
-    /// Method preamble: fold in a finished compaction and re-check the
-    /// pending fold against the current image.
-    fn sync_compaction(&mut self) {
-        self.integrate_compaction();
-        self.discard_superseded_fold();
-    }
-
-    /// Drop a pending fold the image has moved past. Normally a remote
-    /// compaction won and our snapshot object is an orphan to delete. The
-    /// exception: when the image references the fold's own key, our install
-    /// PUT landed even though it reported failure, so keep that snapshot —
-    /// deleting it would destroy the live snapshot.
-    fn discard_superseded_fold(&mut self) {
+    /// Recheck only on worker completion or after adopting a new WAL.
+    /// A ready fold always rides the next accepted local PUT. Therefore
+    /// an oversized tail here either predates the first install attempt or
+    /// comes from a newer version that fences any earlier uncertain install.
+    /// An unchanged GET never licenses disposal of a pending candidate.
+    fn revalidate_fold(&mut self) {
         let Compaction::Ready(f) = &self.compaction else {
             return;
         };
-        if f.applies_to(&self.core.image) {
+        let image = &self.core.image;
+        if image.snapshot.as_ref() == Some(f) {
+            self.compaction = Compaction::Installed;
             return;
         }
-        let installed = self
-            .core
-            .image
-            .snapshot
-            .as_ref()
-            .is_some_and(|s| s.key == f.key);
-        let status = if installed {
-            Compaction::Installed
+        let status = if f.applies_to(image) {
+            let skip = (f.lsn + 1 - image.first_lsn()) as usize;
+            // Exclude any incoming batch. Its rejection alone must leave
+            // a usable fold available for flush.
+            match image.view_layout(Some(f), skip, &[], self.core.opts.limits()) {
+                Ok(_) => return,
+                Err(e) => Compaction::Failed(format!(
+                    "cannot install {}: {e}. Retry compact_now with the current tail",
+                    f.key()
+                )),
+            }
         } else {
             Compaction::Superseded
         };
         let Compaction::Ready(f) = std::mem::replace(&mut self.compaction, status) else {
             unreachable!("checked ready")
         };
-        if !installed {
-            self.core.cache.remove_snapshot(&f.key);
-            self.queue_obsolete(f.key);
-        }
+        self.queue_obsolete(f);
     }
 
     fn integrate_compaction(&mut self) {
@@ -904,7 +912,7 @@ impl<A: WalApp> WalTier<A> {
                 CompactOutcome::Failed(message) => Compaction::Failed(message),
             }
         };
-        self.discard_superseded_fold();
+        self.revalidate_fold();
     }
 
     /// Called after each successful write. `compact_now` re-verifies
@@ -921,10 +929,26 @@ impl<A: WalApp> WalTier<A> {
     }
 
     fn spawn_compaction(&mut self) -> bool {
+        let tip = self.core.image.tip().expect("checked nonempty");
+        let prefix = self.core.opts.prefix.clone();
+        // unique_id emits exactly 32 hex digits. Avoid copying the entries,
+        // starting a worker or uploading a snapshot that can never fit.
+        let key = format!("{prefix}snap/{tip:020}-{:032x}", 0);
+        if let Err(e) = WalImage::folded_header_size(key.len())
+            .and_then(|n| check_limit("WAL image bytes", n, self.core.opts.max_image_bytes))
+        {
+            self.compaction = Compaction::Failed(format!("snapshot reference for LSN {tip}: {e}"));
+            return false;
+        }
         let app = self.core.app.clone();
         let store = self.core.store.clone();
         let cache = self.core.cache.clone();
-        let base_key = self.core.image.snapshot.as_ref().map(|s| s.key.clone());
+        let base_key = self
+            .core
+            .image
+            .snapshot
+            .as_ref()
+            .map(|s| s.key().to_owned());
         let first = self.core.image.first_lsn();
         let entries: Vec<Entry> = self
             .core
@@ -937,12 +961,6 @@ impl<A: WalApp> WalTier<A> {
                 data: e.clone(),
             })
             .collect();
-        let fold_lsn = self
-            .core
-            .image
-            .tip()
-            .expect("caller checked entries are nonempty");
-        let snap_prefix = format!("{}snap/{fold_lsn:020}-", self.core.opts.prefix);
         let max_snapshot_bytes = self.core.opts.max_snapshot_bytes;
         let (tx, rx) = mpsc::channel();
         let handle = std::thread::Builder::new()
@@ -954,7 +972,7 @@ impl<A: WalApp> WalTier<A> {
                     cache,
                     base_key,
                     entries,
-                    snap_prefix,
+                    prefix,
                     max_snapshot_bytes,
                 ));
             });
@@ -977,7 +995,7 @@ fn run_compaction<A: WalApp>(
     cache: Cache,
     base_key: Option<String>,
     entries: Vec<Entry>,
-    snap_prefix: String,
+    prefix: String,
     max_snapshot_bytes: usize,
 ) -> CompactOutcome {
     let fold_lsn = entries
@@ -1004,13 +1022,16 @@ fn run_compaction<A: WalApp>(
         return CompactOutcome::Failed(e.to_string());
     }
     match publish_snapshot(store.as_ref(), &snapshot, || {
-        unique_id().map(|id| format!("{snap_prefix}{id}"))
+        unique_id().map(|id| format!("{prefix}snap/{fold_lsn:020}-{id}"))
     }) {
         Ok(key) => {
             // Publication is confirmed before caching. Finish the optional disk
             // work on the compactor, then release its large snapshot allocation.
             cache.save_snapshot(&key, &snapshot);
-            CompactOutcome::Done(Fold { key, lsn: fold_lsn })
+            match SnapshotRef::checked(&prefix, key, fold_lsn) {
+                Ok(sr) => CompactOutcome::Done(sr),
+                Err(error) => CompactOutcome::Failed(error.to_string()),
+            }
         }
         Err(e) => CompactOutcome::Failed(e.to_string()),
     }
@@ -1091,6 +1112,60 @@ impl<A: WalApp> Replica<A> {
 mod publication_tests {
     use super::*;
     use crate::MemoryStore;
+
+    struct Count;
+    impl WalApp for Count {
+        type State = usize;
+        fn init(&self) -> usize {
+            0
+        }
+        fn apply(&self, count: &mut usize, _: Lsn, _: &[u8]) {
+            *count += 1;
+        }
+    }
+
+    #[test]
+    fn only_accepted_entries_release_large_spare_capacity() {
+        let mut wal = WalTier::open(
+            Arc::new(MemoryStore::new()),
+            Count,
+            Options {
+                max_live_entries: 1,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        let spare = || {
+            let mut entry = Vec::with_capacity(64 << 10);
+            entry.push(7);
+            entry
+        };
+        wal.write(spare()).unwrap();
+        assert_eq!(wal.core.image.entries[0], [7]);
+        assert!(wal.core.image.entries[0].capacity() <= 2);
+        let rejected = wal.write(spare()).unwrap_err();
+        assert_eq!(rejected.outcome, MutationOutcome::NotApplied);
+        assert_eq!(rejected.entries[0], [7]);
+        assert!(rejected.entries[0].capacity() >= 64 << 10);
+    }
+
+    #[cfg(feature = "sim")]
+    #[test]
+    fn undecodable_cache_hit_retries_once_without_a_validator() {
+        use crate::sim::SimStore;
+        let inner = Arc::new(MemoryStore::new());
+        let dir = tempfile::tempdir().unwrap();
+        let opts = Options::new(dir.path());
+        let wal = WalImage::empty().encode(opts.limits()).unwrap();
+        let tag = inner.put("wal", &wal).unwrap();
+        let cache = Cache::new(dir.path(), inner.cache_namespace().as_deref(), "wal");
+        cache.save_wal(&tag, b"good checksum, invalid WTL1");
+        let store = Arc::new(SimStore::new(inner));
+        let replica = Replica::open(store.clone(), Count, opts).unwrap();
+        assert_eq!(replica.tip(), None);
+        assert_eq!((store.stats().not_modified, store.stats().gets), (1, 1));
+        assert_eq!(&*cache.load_wal(128).unwrap().1, wal);
+    }
 
     #[test]
     fn snapshot_collision_retries_without_overwriting_the_existing_object() {

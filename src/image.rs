@@ -46,8 +46,48 @@ fn check_lsn(snapshot: Option<&SnapshotRef>, count: usize) -> Option<Lsn> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SnapshotRef {
-    pub key: String,
+    key: String,
     pub lsn: Lsn,
+}
+
+/// Recognize only the direct children emitted by WalTier. Old releases
+/// used unpadded hexadecimal time and counter fields instead of a random ID.
+pub(crate) fn snapshot_lsn(prefix: &str, key: &str) -> Option<Lsn> {
+    let (lsn, id) = key
+        .strip_prefix(prefix)?
+        .strip_prefix("snap/")?
+        .split_once('-')?;
+    if lsn.len() != 20 || !lsn.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let hex = |s: &str| {
+        s.bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    };
+    let legacy = |s: &str, max| {
+        !s.is_empty() && s.len() <= max && (s == "0" || !s.starts_with('0')) && hex(s)
+    };
+    let valid = match id.split_once('-') {
+        Some((time, counter)) => legacy(time, 32) && legacy(counter, 16),
+        None => id.len() == 32 && hex(id),
+    };
+    let n = lsn.parse().ok()?;
+    (valid && n != Lsn::MAX).then_some(n)
+}
+
+impl SnapshotRef {
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    pub fn checked(prefix: &str, key: String, lsn: Lsn) -> Result<Self, WalError> {
+        if snapshot_lsn(prefix, &key) != Some(lsn) {
+            return Err(WalError::Corrupt(
+                "invalid snapshot key for WAL prefix or LSN".into(),
+            ));
+        }
+        Ok(Self { key, lsn })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -81,6 +121,25 @@ impl WalImage {
         self.entries.iter().map(|e| e.len() as u64).sum()
     }
 
+    /// A fold can hide earlier entries. Check every part of our history
+    /// that a later version must still expose before applying its suffix.
+    pub fn validate_successor(&self, next: &Self) -> Result<(), WalError> {
+        if next.next_lsn() < self.next_lsn() || next.first_lsn() < self.first_lsn() {
+            return Err(WalError::Corrupt("WAL tip or snapshot regressed".into()));
+        }
+        if next.first_lsn() == self.first_lsn() && next.snapshot != self.snapshot {
+            return Err(WalError::Corrupt(
+                "snapshot replaced at the same LSN".into(),
+            ));
+        }
+        for ((lsn, old), new) in self.entries_from(next.first_lsn()).zip(&next.entries) {
+            if old != new.as_slice() {
+                return Err(WalError::Corrupt(format!("entry changed at LSN {lsn}")));
+            }
+        }
+        Ok(())
+    }
+
     /// Entries with LSN >= `lsn`, in order.
     pub fn entries_from(&self, lsn: Lsn) -> impl Iterator<Item = (Lsn, &[u8])> {
         let first = self.first_lsn();
@@ -96,16 +155,24 @@ impl WalImage {
         self.encode_view(None, 0, &[], limits)
     }
 
+    /// A fold needs room for its reference even when it covers every entry.
+    pub fn folded_header_size(key_bytes: usize) -> Result<usize, WalError> {
+        check_limit("snapshot key bytes", key_bytes, u32::MAX as usize)?;
+        (9usize + 12)
+            .checked_add(key_bytes)
+            .ok_or(WalError::LsnExhausted)
+    }
+
     /// Validate the entire candidate before allocation or publication. The
     /// authoritative WTL1 layout is unchanged; narrowing conversions below are
     /// safe only after these checks.
-    pub fn encode_view(
+    pub fn view_layout(
         &self,
         snapshot: Option<&SnapshotRef>,
         skip: usize,
         extra: &[Vec<u8>],
         limits: ImageLimits,
-    ) -> Result<Vec<u8>, WalError> {
+    ) -> Result<(usize, u32), WalError> {
         let snapshot = snapshot.or(self.snapshot.as_ref());
         let Some(count) = self
             .entries
@@ -119,19 +186,11 @@ impl WalImage {
         if check_lsn(snapshot, count).is_none() {
             return Err(WalError::LsnExhausted);
         }
-        let mut size = 9usize;
-        if let Some(s) = snapshot {
-            check_limit("snapshot key bytes", s.key.len(), u32::MAX as usize)?;
-            let Some(next_size) = size
-                .checked_add(12)
-                .and_then(|n| n.checked_add(s.key.len()))
-            else {
-                return Err(WalError::LsnExhausted);
-            };
-            size = next_size;
-        }
-        let entries = self.entries.iter().skip(skip).chain(extra.iter());
-        for e in entries.clone() {
+        let mut size = match snapshot {
+            Some(s) => Self::folded_header_size(s.key.len())?,
+            None => 9,
+        };
+        for e in self.entries.iter().skip(skip).chain(extra.iter()) {
             check_limit("entry bytes", e.len(), u32::MAX as usize)?;
             // Construct errors only on failure. Eager `ok_or` can make the
             // compiler drop a WalError on every successful entry check.
@@ -141,6 +200,18 @@ impl WalImage {
             size = next_size;
         }
         check_limit("WAL image bytes", size, limits.bytes)?;
+        Ok((size, count as u32))
+    }
+
+    pub fn encode_view(
+        &self,
+        snapshot: Option<&SnapshotRef>,
+        skip: usize,
+        extra: &[Vec<u8>],
+        limits: ImageLimits,
+    ) -> Result<Vec<u8>, WalError> {
+        let (size, count) = self.view_layout(snapshot, skip, extra, limits)?;
+        let snapshot = snapshot.or(self.snapshot.as_ref());
         let mut out = Vec::with_capacity(size);
         out.extend_from_slice(MAGIC);
         match snapshot {
@@ -152,15 +223,23 @@ impl WalImage {
                 out.extend_from_slice(s.key.as_bytes());
             }
         }
-        out.extend_from_slice(&(count as u32).to_le_bytes());
-        for e in entries {
+        out.extend_from_slice(&count.to_le_bytes());
+        for e in self.entries.iter().skip(skip).chain(extra.iter()) {
             out.extend_from_slice(&(e.len() as u32).to_le_bytes());
             out.extend_from_slice(e);
         }
         Ok(out)
     }
 
-    pub fn decode(data: &[u8], limits: ImageLimits) -> Result<Self, WalError> {
+    pub fn decode_for(data: &[u8], limits: ImageLimits, prefix: &str) -> Result<Self, WalError> {
+        let mut image = Self::decode(data, limits)?;
+        if let Some(sr) = image.snapshot.take() {
+            image.snapshot = Some(SnapshotRef::checked(prefix, sr.key, sr.lsn)?);
+        }
+        Ok(image)
+    }
+
+    fn decode(data: &[u8], limits: ImageLimits) -> Result<Self, WalError> {
         check_limit("WAL image bytes", data.len(), limits.bytes)?;
         let mut r = Reader { data, pos: 0 };
         if r.take(4)? != MAGIC {

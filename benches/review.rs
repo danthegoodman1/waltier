@@ -205,7 +205,99 @@ fn compaction_lag() {
         store.stats(),
     );
 }
+/// Count actual TCP connections across conditional PUTs, including warmup.
+/// This measures signing, HTTP and socket reuse on loopback, excluding TLS.
+#[cfg(feature = "s3")]
+fn pooled_puts() {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::TcpListener;
+    use waltier::{CondPut, ObjectStore, S3Config, S3Options, S3Store};
+    const WARMUP: usize = 8;
+    const REQUESTS: usize = 256;
+    const BYTES: usize = 64 << 10;
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let config = S3Config {
+        endpoint: format!("http://{}", listener.local_addr().unwrap()),
+        region: "local".into(),
+        bucket: "benchmark".into(),
+        access_key: "test".into(),
+        secret_key: "test".into(),
+        path_style: true,
+    };
+    let timeout = Duration::from_secs(5);
+    let store = S3Store::new_with_options(
+        config,
+        S3Options {
+            request_timeout: timeout,
+            ..S3Options::default()
+        },
+    )
+    .unwrap();
+    let server = std::thread::spawn(move || {
+        let mut completed = 0;
+        let mut sockets = 0;
+        let mut body = vec![0; BYTES];
+        let mut line = String::new();
+        while completed < REQUESTS + WARMUP {
+            let (stream, _) = listener.accept().unwrap();
+            sockets += 1;
+            stream.set_read_timeout(Some(timeout)).unwrap();
+            stream.set_write_timeout(Some(timeout)).unwrap();
+            let mut reader = BufReader::new(stream);
+            while completed < REQUESTS + WARMUP {
+                line.clear();
+                if reader.read_line(&mut line).unwrap() == 0 {
+                    break;
+                }
+                assert!(line.starts_with("PUT "));
+                let mut length = None;
+                loop {
+                    line.clear();
+                    assert!(reader.read_line(&mut line).unwrap() > 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                    if let Some((name, value)) = line.split_once(':')
+                        && name.eq_ignore_ascii_case("content-length")
+                    {
+                        length = value.trim().parse::<usize>().ok();
+                    }
+                }
+                assert_eq!(length, Some(BYTES));
+                reader.read_exact(&mut body).unwrap();
+                reader.get_mut().write_all(b"HTTP/1.1 200 OK\r\nETag: \"v\"\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n").unwrap();
+                completed += 1;
+            }
+        }
+        sockets
+    });
+    let data = vec![7; BYTES];
+    let mut times = Vec::with_capacity(REQUESTS);
+    for index in 0..WARMUP + REQUESTS {
+        let start = Instant::now();
+        assert!(matches!(
+            store.put_if_match("wal", Some("\"v\""), &data).unwrap(),
+            CondPut::Ok { .. }
+        ));
+        if index >= WARMUP {
+            times.push(start.elapsed());
+        }
+    }
+    let sockets = server.join().unwrap();
+    times.sort();
+    println!(
+        "pooled_put: connections={sockets} samples={REQUESTS} warmups={WARMUP} p50_us={:.2} p99_us={:.2}",
+        percentile(&times, 50) * 1000.0,
+        percentile(&times, 99) * 1000.0
+    );
+}
+
 fn main() {
+    #[cfg(feature = "s3")]
+    if std::env::args().nth(1).as_deref() == Some("--pooled") {
+        pooled_puts();
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("--small") {
         // Extend the otherwise ~10 ms zero-latency sample for regression work.
         sustained_folds(64, 0, 64, 120);

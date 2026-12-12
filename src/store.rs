@@ -151,6 +151,15 @@ impl ObjectStore for MemoryStore {
         Ok(self.objects.lock().unwrap().get(key).cloned())
     }
 
+    fn get_if_changed(&self, key: &str, etag: Option<&str>) -> Result<CondGet, StoreError> {
+        let objects = self.objects.lock().unwrap();
+        Ok(match objects.get(key) {
+            None => CondGet::Missing,
+            Some(stored) if etag == Some(stored.etag.as_str()) => CondGet::NotModified,
+            Some(stored) => CondGet::Changed(stored.clone()),
+        })
+    }
+
     fn put_if_match(
         &self,
         key: &str,

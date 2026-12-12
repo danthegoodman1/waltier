@@ -286,11 +286,12 @@ fn max_snapshot_lsn_is_corrupt_in_both_build_profiles() {
     let store = Arc::new(MemoryStore::new());
     let mut data = b"WTL1\x01".to_vec();
     data.extend_from_slice(&u64::MAX.to_le_bytes());
-    data.extend_from_slice(&1u32.to_le_bytes());
-    data.extend_from_slice(b"s");
+    let key = format!("snap/{:020}-1-0", u64::MAX - 2);
+    data.extend_from_slice(&(key.len() as u32).to_le_bytes());
+    data.extend_from_slice(key.as_bytes());
     data.extend_from_slice(&0u32.to_le_bytes());
     store.put("wal", &data).unwrap();
-    store.put("s", b"previously-panicked").unwrap();
+    store.put(&key, b"previously-panicked").unwrap();
     let dir = TempDir::new().unwrap();
     assert!(matches!(
         WalTier::open(store, History::plain(), Options::new(dir.path())),
@@ -334,13 +335,14 @@ fn final_lsn_rejects_append_before_cas_and_still_compacts() {
     let store = Arc::new(CountingStore::default());
     let mut data = b"WTL1\x01".to_vec();
     data.extend_from_slice(&(u64::MAX - 2).to_le_bytes());
-    data.extend_from_slice(&1u32.to_le_bytes());
-    data.extend_from_slice(b"s");
+    let key = format!("snap/{:020}-1-0", u64::MAX - 2);
+    data.extend_from_slice(&(key.len() as u32).to_le_bytes());
+    data.extend_from_slice(key.as_bytes());
     data.extend_from_slice(&1u32.to_le_bytes());
     data.extend_from_slice(&1u32.to_le_bytes());
     data.push(b'b');
     store.inner.put("wal", &data).unwrap();
-    store.inner.put("s", b"a").unwrap();
+    store.inner.put(&key, b"a").unwrap();
     let dir = TempDir::new().unwrap();
     let mut wal = WalTier::open(store.clone(), History::plain(), Options::new(dir.path())).unwrap();
     assert_eq!(wal.tip(), Some(u64::MAX - 1));
@@ -398,5 +400,129 @@ fn snapshot_at_exact_budget_recovers_and_smaller_reader_rejects() {
                 .state(),
             b"ab"
         );
+    }
+}
+
+#[test]
+fn impossible_reference_fails_before_upload_but_append_only_still_works() {
+    for prefix in ["", "a/long/prefix/"] {
+        for short in [true, false] {
+            let store = Arc::new(CountingStore::default());
+            let required = 79 + prefix.len();
+            let opts = Options {
+                prefix: prefix.into(),
+                max_image_bytes: required - usize::from(short),
+                ..Options::default()
+            };
+            let mut w = WalTier::open(store.clone(), History::plain(), opts).unwrap();
+            w.write(b"a").unwrap();
+            assert_eq!(w.compact_now(), !short);
+            if short {
+                let message = w.wait_for_compaction().unwrap_err().to_string();
+                assert!(message.contains(&format!("{required} > {}", required - 1)));
+                assert_eq!(store.puts.load(Ordering::SeqCst), 2);
+                assert_eq!(w.write(b"b").unwrap(), 1);
+            } else {
+                w.flush().unwrap();
+                assert_eq!(w.stats().image_bytes as usize, required);
+            }
+        }
+    }
+}
+
+#[test]
+fn oversized_batch_keeps_the_installable_fold() {
+    let store = Arc::new(CountingStore::default());
+    let opts = Options {
+        max_image_bytes: 84,
+        ..Options::default()
+    };
+    let mut w = WalTier::open(store.clone(), History::plain(), opts).unwrap();
+    w.write(b"a").unwrap();
+    assert!(w.compact_now());
+    w.wait_for_compaction().unwrap();
+    let error = w.write(b"bc").unwrap_err();
+    assert!(matches!(
+        error.source,
+        WalError::LimitExceeded { actual: 85, .. }
+    ));
+    assert_eq!(error.entries, [b"bc"]);
+    assert!(w.has_pending_fold());
+    assert_eq!(store.puts.load(Ordering::SeqCst), 3);
+    assert_eq!(w.write(b"b").unwrap(), 1);
+    assert_eq!(w.stats().image_bytes, 84);
+    assert_eq!(w.state(), b"ab");
+}
+
+#[test]
+fn held_fold_with_oversized_tail_can_be_replaced_in_place() {
+    let store = Arc::new(CountingStore::default());
+    let (started, entered) = mpsc::channel();
+    let (release, wait) = mpsc::channel();
+    let app = History {
+        gate: Some((started, Mutex::new(wait))),
+        ..History::plain()
+    };
+    let opts = Options {
+        max_image_bytes: 128,
+        ..Options::default()
+    };
+    let mut w = WalTier::open(store.clone(), app, opts).unwrap();
+    w.write(b"x").unwrap();
+    assert!(w.compact_now());
+    entered.recv_timeout(Duration::from_secs(5)).unwrap();
+    w.write(vec![b'y'; 60]).unwrap();
+    release.send(()).unwrap();
+    let message = w.wait_for_compaction().unwrap_err().to_string();
+    let orphan = store
+        .inner
+        .keys()
+        .into_iter()
+        .find(|k| k.starts_with("snap/"))
+        .unwrap();
+    assert!(message.contains(&orphan) && message.contains("143 > 128"));
+    assert!(!w.has_pending_fold());
+    assert!(matches!(w.flush(), Err(WalError::Compaction(_))));
+    assert_eq!(store.puts.load(Ordering::SeqCst), 4);
+    assert!(w.compact_now());
+    release.send(()).unwrap();
+    w.flush().unwrap();
+    assert!(store.get(&orphan).unwrap().is_none());
+    assert_eq!(w.write(b"z").unwrap(), 2);
+    let cold = Replica::open(store, History::plain(), Options::default()).unwrap();
+    assert_eq!(cold.state(), w.state());
+    assert_eq!(cold.state(), &[&b"x"[..], &[b'y'; 60], b"z"].concat());
+}
+
+#[test]
+fn competing_megabyte_tail_invalidates_fold_on_refresh_or_cas_loss() {
+    for explicit in [false, true] {
+        let store = Arc::new(CountingStore::default());
+        let options = || Options {
+            max_image_bytes: 1 << 20,
+            ..Options::default()
+        };
+        let mut w = WalTier::open(store.clone(), History::plain(), options()).unwrap();
+        w.write(b"x").unwrap();
+        assert!(w.compact_now());
+        w.wait_for_compaction().unwrap();
+        let mut other = WalTier::open(store.clone(), History::plain(), options()).unwrap();
+        other.write_batch(vec![vec![1; 64]; 15_420]).unwrap();
+        if explicit {
+            assert!(w.refresh().unwrap());
+        }
+        assert!(matches!(w.flush(), Err(WalError::Compaction(_))));
+        assert!(
+            w.last_compaction_error()
+                .unwrap()
+                .contains("1048639 > 1048576")
+        );
+        assert_eq!(w.state(), other.state());
+        assert!(w.compact_now());
+        w.flush().unwrap();
+        assert_eq!(w.write(b"z").unwrap(), 15_421);
+        let cold = Replica::open(store.clone(), History::plain(), options()).unwrap();
+        assert_eq!(cold.state(), w.state());
+        assert_eq!(store.inner.keys().len(), 2);
     }
 }

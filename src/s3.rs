@@ -1,12 +1,14 @@
 //! S3 [`ObjectStore`] over blocking HTTP (`rusty-s3` signing, `ureq` transport).
 
-use std::io::{self, Read};
-use std::time::{Duration, Instant};
+use std::io::Read;
+use std::time::Duration;
 
 use rusty_s3::{Bucket, Credentials, S3Action, UrlStyle};
 
 use crate::store::{CondGet, CondPut, ObjectStore, Stored};
 use crate::{StoreError, StoreOperation};
+
+type Response = ureq::http::Response<ureq::Body>;
 
 const SIGN_TTL: Duration = Duration::from_secs(300);
 
@@ -95,12 +97,16 @@ impl S3Store {
         let bucket = Bucket::new(endpoint, style, cfg.bucket, cfg.region)
             .map_err(|e| StoreError::new(format!("bad bucket config: {e}")).not_applied())?;
         let creds = Credentials::new(cfg.access_key, cfg.secret_key);
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(opts.connect_timeout.min(opts.request_timeout))
-            .timeout(opts.request_timeout)
-            // A redirected mutation must never be interpreted as an accepted PUT.
-            .redirects(0)
-            .build();
+        // Use a transport that checks the remaining deadline before writes
+        // even on a reused socket. Keep the direct connection behavior of v2.
+        let agent = ureq::Agent::config_builder()
+            .proxy(None)
+            .timeout_connect(Some(opts.connect_timeout.min(opts.request_timeout)))
+            .timeout_global(Some(opts.request_timeout))
+            .http_status_as_error(false)
+            .max_redirects(0)
+            .build()
+            .into();
         Ok(Self {
             bucket,
             creds,
@@ -110,10 +116,33 @@ impl S3Store {
         })
     }
 
-    fn read_body(&self, key: &str, resp: ureq::Response) -> Result<Vec<u8>, StoreError> {
-        let status = resp.status();
+    fn signed_url(&self, op: StoreOperation, key: &str) -> Result<url::Url, StoreError> {
+        // rusty-s3 joins the encoded key as a URL reference. These forms
+        // change the bucket, origin or path instead of naming a literal key.
+        if key.is_empty() || key.starts_with('/') || key.split('/').any(|s| matches!(s, "." | ".."))
+        {
+            return Err(store_error(
+                op,
+                key,
+                None,
+                "expected a nonempty relative S3 key without dot segments",
+            )
+            .not_applied());
+        }
+        let creds = Some(&self.creds);
+        Ok(match op {
+            StoreOperation::Get => self.bucket.get_object(creds, key).sign(SIGN_TTL),
+            StoreOperation::Put => self.bucket.put_object(creds, key).sign(SIGN_TTL),
+            StoreOperation::Delete => self.bucket.delete_object(creds, key).sign(SIGN_TTL),
+        })
+    }
+
+    fn read_body(&self, key: &str, mut resp: Response) -> Result<Vec<u8>, StoreError> {
+        let status = resp.status().as_u16();
         if resp
-            .header("Content-Length")
+            .headers()
+            .get("Content-Length")
+            .and_then(|h| h.to_str().ok())
             .and_then(|n| n.parse::<u64>().ok())
             .is_some_and(|n| n > self.opts.max_object_bytes as u64)
         {
@@ -125,10 +154,11 @@ impl S3Store {
             ));
         }
         let mut buf = Vec::new();
-        resp.into_reader()
+        resp.body_mut()
+            .as_reader()
             .take(self.opts.max_object_bytes as u64 + 1)
             .read_to_end(&mut buf)
-            .map_err(|e| store_error(StoreOperation::Get, key, Some(status), e.to_string()))?;
+            .map_err(|e| store_error(StoreOperation::Get, key, Some(status), e.kind()))?;
         if buf.len() > self.opts.max_object_bytes {
             return Err(store_error(
                 StoreOperation::Get,
@@ -145,60 +175,42 @@ impl S3Store {
         key: &str,
         etag: Option<Option<&str>>,
         data: &[u8],
-    ) -> Result<ureq::Response, StoreError> {
+    ) -> Result<Response, StoreError> {
         if data.len() > self.opts.max_object_bytes {
             return Err(
                 store_error(StoreOperation::Put, key, None, "body exceeds byte limit")
                     .not_applied(),
             );
         }
-        let url = self
-            .bucket
-            .put_object(Some(&self.creds), key)
-            .sign(SIGN_TTL);
+        let url = self.signed_url(StoreOperation::Put, key)?;
         let mut req = self
             .agent
-            .request_url("PUT", &url)
-            .set("Content-Length", &data.len().to_string());
+            .put(url.as_str())
+            .header("Content-Length", data.len().to_string());
         if let Some(condition) = etag {
             req = match condition {
-                Some(e) => req.set("If-Match", e),
-                None => req.set("If-None-Match", "*"),
+                Some(e) => req.header("If-Match", e),
+                None => req.header("If-None-Match", "*"),
             };
         }
-        let upload = Upload {
-            remaining: data,
-            deadline: Instant::now() + self.opts.request_timeout,
-        };
-        match req.send(upload) {
-            Ok(resp) => Ok(resp),
-            Err(ureq::Error::Status(_, resp)) => Ok(resp),
-            Err(e) => Err(store_error(StoreOperation::Put, key, None, e.to_string())),
-        }
+        req.send(data)
+            .map_err(|error| transport_error(StoreOperation::Put, key, error))
     }
 }
 
-/// ureq 2 updates the deadline while reading responses, but its upload uses
-/// socket timeouts. Check elapsed time between chunks as well so a steadily
-/// progressing upload cannot run without ever examining its deadline.
-struct Upload<'a> {
-    remaining: &'a [u8],
-    deadline: Instant,
-}
-
-impl Read for Upload<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if Instant::now() >= self.deadline {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "upload deadline exceeded",
-            ));
-        }
-        let count = buf.len().min(self.remaining.len()).min(8192);
-        buf[..count].copy_from_slice(&self.remaining[..count]);
-        self.remaining = &self.remaining[count..];
-        Ok(count)
-    }
+// Raw client errors can embed the entire pre-signed URL. Keep diagnostics
+// useful without copying request data into errors or maintenance reports.
+fn transport_error(op: StoreOperation, key: &str, error: ureq::Error) -> StoreError {
+    let category = match error {
+        ureq::Error::Timeout(_) => "request timed out",
+        ureq::Error::HostNotFound => "host not found",
+        ureq::Error::Io(e) => return store_error(op, key, None, e.kind()),
+        ureq::Error::ConnectionFailed => "connection failed",
+        ureq::Error::Tls(_) | ureq::Error::Rustls(_) => "TLS failure",
+        ureq::Error::Protocol(_) => "protocol error",
+        _ => "HTTP transport error",
+    };
+    store_error(op, key, None, category)
 }
 
 fn store_error(
@@ -215,15 +227,17 @@ fn store_error(
     }
 }
 
-fn etag_of(op: StoreOperation, key: &str, resp: &ureq::Response) -> Result<String, StoreError> {
-    resp.header("etag")
+fn etag_of(op: StoreOperation, key: &str, resp: &Response) -> Result<String, StoreError> {
+    resp.headers()
+        .get("etag")
+        .and_then(|h| h.to_str().ok())
         .filter(|e| !e.is_empty())
         .map(str::to_owned)
         .ok_or_else(|| {
             store_error(
                 op,
                 key,
-                Some(resp.status()),
+                Some(resp.status().as_u16()),
                 "response is missing an ETag header",
             )
         })
@@ -246,19 +260,15 @@ impl ObjectStore for S3Store {
     }
 
     fn get_if_changed(&self, key: &str, etag: Option<&str>) -> Result<CondGet, StoreError> {
-        let url = self
-            .bucket
-            .get_object(Some(&self.creds), key)
-            .sign(SIGN_TTL);
-        let mut req = self.agent.request_url("GET", &url);
+        let url = self.signed_url(StoreOperation::Get, key)?;
+        let mut req = self.agent.get(url.as_str());
         if let Some(etag) = etag {
-            req = req.set("If-None-Match", etag);
+            req = req.header("If-None-Match", etag);
         }
-        let resp = match req.call() {
-            Ok(resp) | Err(ureq::Error::Status(_, resp)) => resp,
-            Err(e) => return Err(store_error(StoreOperation::Get, key, None, e.to_string())),
-        };
-        match resp.status() {
+        let resp = req
+            .call()
+            .map_err(|error| transport_error(StoreOperation::Get, key, error))?;
+        match resp.status().as_u16() {
             304 if etag.is_some() => Ok(CondGet::NotModified),
             304 => Err(store_error(
                 StoreOperation::Get,
@@ -287,7 +297,7 @@ impl ObjectStore for S3Store {
         data: &[u8],
     ) -> Result<CondPut, StoreError> {
         let resp = self.send_put(key, Some(etag), data)?;
-        match resp.status() {
+        match resp.status().as_u16() {
             200 => Ok(CondPut::Ok {
                 etag: etag_of(StoreOperation::Put, key, &resp)?,
             }),
@@ -304,38 +314,68 @@ impl ObjectStore for S3Store {
 
     fn put(&self, key: &str, data: &[u8]) -> Result<String, StoreError> {
         let resp = self.send_put(key, None, data)?;
-        if resp.status() == 200 {
+        if resp.status().as_u16() == 200 {
             etag_of(StoreOperation::Put, key, &resp)
         } else {
             Err(store_error(
                 StoreOperation::Put,
                 key,
-                Some(resp.status()),
-                format!("unexpected HTTP status {}", resp.status()),
+                Some(resp.status().as_u16()),
+                format!("unexpected HTTP status {}", resp.status().as_u16()),
             ))
         }
     }
 
     fn delete(&self, key: &str) -> Result<(), StoreError> {
-        let url = self
-            .bucket
-            .delete_object(Some(&self.creds), key)
-            .sign(SIGN_TTL);
-        match self.agent.request_url("DELETE", &url).call() {
-            Ok(resp) if (200..300).contains(&resp.status()) => Ok(()),
-            Err(ureq::Error::Status(404, _)) => Ok(()),
-            Ok(resp) | Err(ureq::Error::Status(_, resp)) => Err(store_error(
+        let url = self.signed_url(StoreOperation::Delete, key)?;
+        let resp = self
+            .agent
+            .delete(url.as_str())
+            .call()
+            .map_err(|error| transport_error(StoreOperation::Delete, key, error))?;
+        match resp.status().as_u16() {
+            200..=299 | 404 => Ok(()),
+            status => Err(store_error(
                 StoreOperation::Delete,
                 key,
-                Some(resp.status()),
-                format!("unexpected HTTP status {}", resp.status()),
+                Some(status),
+                format!("unexpected HTTP status {status}"),
             )),
-            Err(e) => Err(store_error(
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn addresses_preserve_bucket_and_key() {
+        for path_style in [true, false] {
+            let store = S3Store::new(S3Config {
+                endpoint: "https://example.org".into(),
+                region: "local".into(),
+                bucket: "bucket".into(),
+                access_key: "test".into(),
+                secret_key: "fake".into(),
+                path_style,
+            })
+            .unwrap();
+            for op in [
+                StoreOperation::Get,
+                StoreOperation::Put,
                 StoreOperation::Delete,
-                key,
-                None,
-                e.to_string(),
-            )),
+            ] {
+                let url = store.signed_url(op, "a//b c").unwrap();
+                let (host, path) = if path_style {
+                    ("example.org", "/bucket/a//b%20c")
+                } else {
+                    ("bucket.example.org", "/a//b%20c")
+                };
+                assert_eq!(url.host_str(), Some(host));
+                assert_eq!(url.path(), path);
+                assert!(store.signed_url(op, "a/../b").is_err());
+            }
         }
     }
 }

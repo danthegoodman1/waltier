@@ -314,3 +314,138 @@ fn options_reject_unbounded_and_invalid_values() {
         MutationOutcome::Unknown
     );
 }
+
+#[test]
+fn rejects_ambiguous_keys_before_io() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let cfg = config(format!("http://{}", listener.local_addr().unwrap()));
+    let store = S3Store::new_with_options(cfg, short_options()).unwrap();
+    for key in [
+        "",
+        "/",
+        "/a/wal",
+        "//other/wal",
+        ".",
+        "..",
+        "a/./wal",
+        "a/b/../wal",
+        "a/.",
+    ] {
+        for error in [
+            store.get(key).unwrap_err(),
+            store.put(key, b"x").unwrap_err(),
+            store.put_if_match(key, None, b"x").unwrap_err(),
+            store.delete(key).unwrap_err(),
+        ] {
+            assert_eq!(error.mutation_outcome, MutationOutcome::NotApplied);
+            assert_eq!(error.key.as_deref(), Some(key));
+            assert!(error.message.contains("relative S3 key"));
+        }
+    }
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        std::io::ErrorKind::WouldBlock
+    );
+}
+
+#[test]
+fn distinct_payload_keys_reach_the_expected_path_for_every_method() {
+    for method in ["get", "put", "delete"] {
+        let (cfg, task) = server(move |mut socket| {
+            let h = headers(&mut socket);
+            assert!(h.starts_with(&format!(
+                "{method} /bucket/a//b%20c/%c3%a9/%252e%252e/.hidden?"
+            )));
+            if method == "put" {
+                assert_eq!(body(&mut socket, &h), b"value");
+            }
+            response(&mut socket, 200, true, b"");
+        });
+        let store = S3Store::new(cfg).unwrap();
+        let key = "a//b c/é/%2e%2e/.hidden";
+        match method {
+            "get" => {
+                store.get(key).unwrap();
+            }
+            "put" => {
+                store.put(key, b"value").unwrap();
+            }
+            _ => store.delete(key).unwrap(),
+        }
+        task.join().unwrap();
+    }
+}
+
+fn assert_sanitized(error: impl std::fmt::Debug + std::fmt::Display) {
+    let text = format!("{error} {error:?}").to_lowercase();
+    for sensitive in ["x-amz-", "test-key", "test-secret", "http://"] {
+        assert!(!text.contains(sensitive));
+    }
+}
+
+#[test]
+fn transport_errors_keep_context_without_signed_request_data() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let cfg = config(format!("http://{}", listener.local_addr().unwrap()));
+    drop(listener);
+    let store = S3Store::new_with_options(cfg, short_options()).unwrap();
+    for (op, error) in [
+        (StoreOperation::Get, store.get("wal").unwrap_err()),
+        (StoreOperation::Delete, store.delete("wal").unwrap_err()),
+        (
+            StoreOperation::Put,
+            store.put_if_match("wal", None, b"data").unwrap_err(),
+        ),
+    ] {
+        assert_eq!(error.operation, Some(op));
+        assert_eq!(error.key.as_deref(), Some("wal"));
+        assert_eq!(
+            error.mutation_outcome,
+            if op == StoreOperation::Get {
+                MutationOutcome::NotApplied
+            } else {
+                MutationOutcome::Unknown
+            }
+        );
+        assert_sanitized(&error);
+        assert_sanitized(waltier::WriteError {
+            entries: vec![b"data".to_vec()],
+            outcome: error.mutation_outcome,
+            source: waltier::WalError::Store(error),
+        });
+    }
+}
+
+#[test]
+fn reused_socket_times_out_before_stalled_peer_closes() {
+    use std::sync::mpsc;
+    let (release, wait) = mpsc::channel();
+    let (cfg, task) = server(move |mut socket| {
+        let h = headers(&mut socket);
+        assert_eq!(body(&mut socket, &h), b"x");
+        socket.write_all(b"HTTP/1.1 200 OK\r\nETag: \"v1\"\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n").unwrap();
+        let h = headers(&mut socket);
+        assert!(h.starts_with("put /bucket/wal?"));
+        assert!(h.contains("if-match: \"v1\""));
+        // Keep the second request blocked until the client reports a timeout.
+        wait.recv_timeout(Duration::from_secs(3))
+            .expect("PUT waited for peer closure");
+    });
+    let store = S3Store::new_with_options(cfg, short_options()).unwrap();
+    store.put_if_match("wal", None, b"x").unwrap();
+    let data = vec![0; 16 << 20];
+    let start = Instant::now();
+    let error = store
+        .put_if_match("wal", Some("\"v1\""), &data)
+        .unwrap_err();
+    let elapsed = start.elapsed();
+    release.send(()).unwrap();
+    task.join().unwrap();
+    assert_unknown_put(&error, None);
+    assert_sanitized(&error);
+    assert!(
+        elapsed < Duration::from_secs(1),
+        "reused upload took {elapsed:?}"
+    );
+}

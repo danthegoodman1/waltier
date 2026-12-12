@@ -46,6 +46,8 @@ struct Store {
     known_namespace: bool,
     fail_delete: AtomicBool,
     gate: Option<DeleteGate>,
+    #[cfg(feature = "s3")]
+    offline: std::sync::OnceLock<waltier::S3Store>,
 }
 impl Store {
     fn new() -> Self {
@@ -57,6 +59,8 @@ impl Store {
             known_namespace: true,
             fail_delete: AtomicBool::new(false),
             gate: None,
+            #[cfg(feature = "s3")]
+            offline: std::sync::OnceLock::new(),
         }
     }
 }
@@ -84,6 +88,10 @@ impl ObjectStore for Store {
         if key == "wal" {
             self.wal_puts.fetch_add(1, Ordering::SeqCst);
         }
+        #[cfg(feature = "s3")]
+        if let Some(s3) = self.offline.get() {
+            return s3.put_if_match(key, etag, data);
+        }
         self.inner.put_if_match(key, etag, data)
     }
     fn put(&self, key: &str, data: &[u8]) -> Result<String, StoreError> {
@@ -101,6 +109,10 @@ impl ObjectStore for Store {
         }
         if self.fail_delete.load(Ordering::SeqCst) {
             return Err(StoreError::new("held DELETE failure"));
+        }
+        #[cfg(feature = "s3")]
+        if let Some(s3) = self.offline.get() {
+            return s3.delete(key);
         }
         self.inner.delete(key)
     }
@@ -273,7 +285,7 @@ fn every_commit_and_on_flush_validate_fresh_and_stale_checkpoints() {
         opts.cache_policy = policy;
         let mut wal = WalTier::open(store.clone(), History, opts).unwrap();
         wal.write(b"a").unwrap();
-        let path = dir.path().join("wal.cache");
+        let path = dir.path().join(".waltier-cache-v1/wal.cache");
         assert_eq!(path.exists(), policy == CachePolicy::EveryCommit);
         wal.flush().unwrap();
         let checkpoint = std::fs::read(&path).unwrap();
@@ -315,14 +327,16 @@ fn on_flush_close_checkpoints_latest_image_and_ready_snapshot_is_already_cached(
     let mut wal = WalTier::open(store.clone(), History, opts).unwrap();
     wal.write(b"a").unwrap();
     ready(&mut wal);
-    assert!(!dir.path().join("wal.cache").exists());
+    assert!(!dir.path().join(".waltier-cache-v1/wal.cache").exists());
     assert_eq!(
-        std::fs::read_dir(dir.path()).unwrap().count(),
-        1,
+        std::fs::read_dir(dir.path().join(".waltier-cache-v1"))
+            .unwrap()
+            .count(),
+        2,
         "snapshot cached before Ready"
     );
     wal.write(b"b").unwrap();
-    assert!(!dir.path().join("wal.cache").exists());
+    assert!(!dir.path().join(".waltier-cache-v1/wal.cache").exists());
     wal.close().unwrap();
     let reader = Replica::open(store.clone(), History, Options::new(dir.path())).unwrap();
     assert_eq!(reader.state(), b"ab");
@@ -344,9 +358,141 @@ fn repeatedly_superseded_folds_do_not_accumulate_local_snapshot_cache_files() {
         a.flush().unwrap();
         assert_eq!(b.flush().unwrap().compaction, CompactionStatus::Superseded);
         assert!(
-            std::fs::read_dir(b_dir.path()).unwrap().count() <= 2,
-            "only WAL and at most current snapshot remain cached"
+            std::fs::read_dir(b_dir.path().join(".waltier-cache-v1"))
+                .unwrap()
+                .count()
+                <= 3,
+            "marker, WAL and at most one snapshot remain"
         );
     }
     cold(&store, b"aaaaaaaa");
+}
+
+#[test]
+fn cache_only_replaces_owned_slots() {
+    for policy in [CachePolicy::EveryCommit, CachePolicy::OnFlush] {
+        for unowned in [false, true] {
+            let root = TempDir::new().unwrap();
+            let dir = root.path().join(".waltier-cache-v1");
+            let mut sentinels = vec![
+                root.path().join("snap-notes.txt"),
+                root.path().join("wal.cache"),
+            ];
+            if unowned {
+                std::fs::create_dir(&dir).unwrap();
+                sentinels.extend([
+                    dir.join("wal.cache"),
+                    dir.join("snapshot.cache"),
+                    dir.join("owner"),
+                ]);
+            }
+            for p in &sentinels {
+                std::fs::write(p, b"unrelated").unwrap();
+            }
+            let opts = || Options {
+                cache_policy: policy,
+                ..Options::new(root.path())
+            };
+            let store = Arc::new(Store::new());
+            let mut replica = Replica::open(store.clone(), History, opts()).unwrap();
+            let mut w = WalTier::open(store.clone(), History, opts()).unwrap();
+            for _ in 0..3 {
+                w.write(b"x").unwrap();
+                ready(&mut w);
+                w.flush().unwrap();
+                replica.refresh().unwrap();
+                replica.checkpoint_cache();
+            }
+            for p in sentinels {
+                assert_eq!(std::fs::read(p).unwrap(), b"unrelated");
+            }
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
+            cold(&store, b"xxx");
+        }
+    }
+}
+
+#[test]
+fn verified_cache_hits_stay_clean_and_damage_or_eviction_falls_back_to_store() {
+    for policy in [CachePolicy::EveryCommit, CachePolicy::OnFlush] {
+        let store = Arc::new(Store::new());
+        let dir = TempDir::new().unwrap();
+        let opts = || Options {
+            cache_policy: policy,
+            ..Options::new(dir.path())
+        };
+        let mut wal = WalTier::open(store.clone(), History, opts()).unwrap();
+        wal.write(b"a").unwrap();
+        ready(&mut wal);
+        wal.write(b"b").unwrap();
+        wal.close().unwrap();
+
+        let root = dir.path().join(".waltier-cache-v1");
+        let path = root.join("wal.cache");
+        let snap = root.join("snapshot.cache");
+        #[cfg(unix)]
+        let original = std::fs::File::open(&path).unwrap();
+        let mut warm = Replica::open(store.clone(), History, opts()).unwrap();
+        assert_eq!(warm.state(), b"ab");
+        warm.checkpoint_cache();
+        assert_eq!(store.cache_hits.load(Ordering::SeqCst), 1);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            assert_eq!(
+                original.metadata().unwrap().ino(),
+                path.metadata().unwrap().ino()
+            );
+        }
+        for evict in [false, true] {
+            for file in [&path, &snap] {
+                if evict {
+                    std::fs::remove_file(file).unwrap();
+                } else {
+                    std::fs::write(file, b"damaged").unwrap();
+                }
+            }
+            let mut reader = Replica::open(store.clone(), History, opts()).unwrap();
+            assert_eq!(reader.state(), b"ab");
+            reader.checkpoint_cache();
+            assert!(path.is_file() && snap.is_file());
+            assert_eq!(store.cache_hits.load(Ordering::SeqCst), 1);
+        }
+    }
+}
+
+#[cfg(feature = "s3")]
+#[test]
+fn maintenance_reports_do_not_retain_signed_urls() {
+    let store = Arc::new(Store::new());
+    let mut wal = installing_writer(&store, Options::default());
+    wal.write(b"c").unwrap();
+    assert_eq!(wal.garbage_status().pending, 1);
+
+    // Send the next snapshot upload and delete to a closed loopback port.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let s3 = waltier::S3Store::new(waltier::S3Config {
+        endpoint: format!("http://{}", listener.local_addr().unwrap()),
+        region: "local".into(),
+        bucket: "test".into(),
+        access_key: "test-key".into(),
+        secret_key: "test-secret".into(),
+        path_style: true,
+    })
+    .unwrap();
+    drop(listener);
+    assert!(store.offline.set(s3).is_ok());
+    assert!(wal.compact_now());
+    let upload = wal.wait_for_compaction().unwrap_err();
+    let delete = wal.collect_garbage().unwrap_err();
+    let message = format!(
+        "{upload} {upload:?} {delete} {delete:?} {:?} {:?}",
+        wal.last_compaction_error(),
+        wal.garbage_status()
+    )
+    .to_ascii_lowercase();
+    assert!(message.contains("snap/"));
+    for sensitive in ["x-amz-", "test-key", "test-secret", "http://"] {
+        assert!(!message.contains(sensitive));
+    }
 }
