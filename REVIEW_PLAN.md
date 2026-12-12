@@ -51,7 +51,7 @@ Use deterministic channel schedules, a recording object store and the independen
 | Complete | Scope | 2A. Enforce a single key policy | `S3Store::signed_url`, both addressing modes in `src/s3.rs` and README migration guidance. |
 | Complete | Work | 2B. Bound transport errors and sends | `transport_error` and ureq 3.5.2 global timeout in `src/s3.rs`. The pooled transport checks each socket write. |
 | Complete | Test | 2C. Capture requests and nested errors | `tests/s3_transport.rs` covers paths across methods, no I/O on rejection and sanitized diagnostics through WriteError. |
-| In Progress | Gate | 2D. Verify behavior and costs | Non-timed loopback cases passed. Pending the pooled upload check and connection cost comparison in Phase 5. |
+| Complete | Gate | 2D. Verify behavior and costs | `reused_socket_times_out_before_stalled_peer_closes` passed with S3-only and all features. `maintenance_reports_do_not_retain_signed_urls` passed in both. [Measurements](RECOVERY_RESULTS.md) show one connection across 264 PUTs in every round. |
 
 ## Phase 3 — Recover from oversized folds
 
@@ -97,15 +97,15 @@ Use deterministic channel schedules, a recording object store and the independen
 
 **Scope** Read one bounded cache frame, decode once on a hit, avoid checkpoint replacement and unchanged MemoryStore clones, and trim excessive accepted entry capacity.
 
-**Completion gate** Warm peak stays within 1 MiB of cold cache fill on 16 MiB fixtures. Require no hit rewrite or full-body poll allocation, under 1 MiB retained for 1,024 single-byte entries with 64 KiB capacities, and at least 30k entries/s below 5 ms p99 at 1 ms simulated RTT for batches of 64 × 64 bytes.
+**Completion gate** Warm peak stays within 1 MiB of cold cache fill on 16 MiB fixtures and below 20 MiB for the snapshot and 36 MiB for the live image. Require no hit rewrite or full-body poll allocation, under 1 MiB retained for 1,024 single-byte entries with 64 KiB capacities, and at least 30k entries/s below 5 ms p99 at 1 ms simulated RTT for batches of 64 × 64 bytes.
 
-**Testing plan** Compare interleaved release runs with the initial revision. Include small controls, stale, corrupt and evicted caches, socket reuse, a capacity ablation, zero-RTT tail latency and the complete test matrix.
+**Testing plan** Compare interleaved release runs with the initial revision. Include small controls, stale, corrupt and evicted caches, socket reuse, comparisons with buffer trimming disabled, zero-RTT tail latency and the complete test matrix.
 
 ### Status ledger
 
 | Status | Type | Item | Evidence / Gap |
 | --- | --- | --- | --- |
-| Incomplete | Scope | 5A. Read and adopt once | Missing single-buffer reads and clean checkpoint tracking. |
-| Incomplete | Work | 5B. Bound retained capacity and poll costs | Missing normalization and conditional read override. |
-| Incomplete | Test | 5C. Add repeatable measurements | Missing allocator, cache and poll fixtures. |
-| Incomplete | Gate | 5D. Measure the stack | Missing paired results and release checks. |
+| Complete | Scope | 5A. Read and adopt once | `ReadBody` in `src/cache.rs` and `Core::open` in `src/wal.rs`. `undecodable_cache_hit_retries_once_without_a_validator` and `verified_cache_hits_stay_clean_and_damage_or_eviction_falls_back_to_store` passed. |
+| Complete | Work | 5B. Bound retained capacity and poll costs | `MemoryStore::get_if_changed` compares under lock. `only_accepted_entries_release_large_spare_capacity` checks both accepted and returned buffers. The large poll peaked at 8 bytes and the spare-capacity log retained 30,720 bytes. |
+| Complete | Test | 5C. Add repeatable measurements | `benches/resources.rs`, `benches/review.rs` and `scripts/compare-recovery.py` reproduce the [eight interleaved rounds](recovery-results.json) with two controls, identical fixtures and separate build and measure steps. |
+| Complete | Gate | 5D. Measure the stack | [Results](RECOVERY_RESULTS.md) show warm peaks within 157 bytes of cold, zero hit rewrites and 38,330 entries/s at 1.844 ms p99. Zero-RTT throughput fell 4.5%. Local matrix passed 134 / 98 / 113 / 119 tests (all / none / S3 / sim), 74 release, 10 expanded and 3 group-commit tests. Formatting, Clippy and Rust 1.89 passed. |

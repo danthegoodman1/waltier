@@ -142,7 +142,9 @@ Both handles reject a retreating tip or snapshot, a replacement snapshot at the 
 
 `Options::default()` disables filesystem caching. `Options::new(path)` enables `CachePolicy::EveryCommit`, which saves each observed WAL version. Set `options.cache_policy = CachePolicy::OnFlush` to checkpoint the WAL only on explicit `flush`, `close`, or `checkpoint_cache()`. Replicas can call `checkpoint_cache()` directly. Snapshot fetches and confirmed uploads populate the snapshot cache under either enabled policy; snapshot publication finishes on the compactor before it reports `Ready`.
 
-Cache setup and writes are best effort: an unavailable directory does not prevent opening or writing the log. Disabled caches and stores without a known `cache_namespace()` perform no cache filesystem operations. A stale checkpoint is always ETag-validated against the authoritative store, and cache loss never changes acknowledged history. Cache files remain compatible with `WTC2`; streaming writes avoid concatenating whole image/snapshot bodies for framing and checksumming. Policy comparisons and their complete checkpoint costs are in [PERFORMANCE.md](PERFORMANCE.md).
+On a validated hit, open borrows the payload of a bounded cache frame and decodes the selected image once. It leaves a current checkpoint clean under either enabled policy. If the cached image fails to decode, open fetches the authoritative WAL without a validator. An unchanged MemoryStore poll compares the ETag under the lock and skips the object copy.
+
+Cache setup and writes are best effort. An unavailable directory does not prevent opening or writing the log. Disabled caches and stores without a known `cache_namespace()` perform no cache filesystem operations. A stale checkpoint is always ETag-validated against the authoritative store, and cache loss never changes acknowledged history. Cache files remain compatible with `WTC2`; streaming writes avoid concatenating whole image/snapshot bodies for framing and checksumming. Policy comparisons and their complete checkpoint costs are in [PERFORMANCE.md](PERFORMANCE.md).
 
 ## Failure semantics
 
@@ -167,6 +169,8 @@ Replace boolean `wait_for_compaction()` checks with its `Result<CompactionStatus
 ## Resource limits
 
 `Options` defaults to a **64 MiB encoded WAL image**, **1,000,000 live entries**, and **256 MiB snapshots**. Set `max_image_bytes`, `max_live_entries`, and `max_snapshot_bytes` for your workload. Image limits include framing and the snapshot reference, so leave room for a fold's reference as well as the live entries. Byte budgets are capped to `ObjectStore::max_object_bytes()` when the store advertises a smaller limit. Use compatible limits on every writer and replica; lowering a reader's limits below existing objects returns `LimitExceeded`.
+
+After the CAS succeeds, WalTier trims accepted entry buffers whose capacity exceeds twice their length. An append failure preserves the buffers of the final candidate. Application state and pending requests can still consume more memory than their encoded lengths.
 
 Every candidate image is checked before CAS. Exceeding an image/count budget rejects the **whole batch**, does not apply any of that batch locally or change acknowledged history, and returns `WriteError` with a `LimitExceeded` source (a conflict refresh may already have advanced local state); it does not wait for a slow or failing compactor. Start or finish compaction, install its fold, and retry when space becomes available. Snapshots exceeding their budget are rejected before upload. These are acceptance/decoding budgets, not peak process-memory caps: S3 can buffer up to its own transport limit before the WAL applies a smaller limit, and FsStore/custom GETs return a fully allocated body. Application state, callback allocations, and caller-owned pending batches remain the application's responsibility. Cache reads enforce the configured byte budgets before loading the file body.
 
@@ -225,7 +229,7 @@ cargo bench --bench wal -- --rtt-ms 15 --mbps 100 --writes 200
 
 It reports write latency percentiles and throughput, per-write cost growth without compaction, cold versus warm open, and replica polling cost. The review benchmarks cover sustained folds, batch sizes, cache policies, larger images, and snapshot/compaction memory. See [PERFORMANCE.md](PERFORMANCE.md) for reproducible inputs, repeated measurements, and the supported workload envelope. Results from simulated latency are not measurements of a real S3 service.
 
-In the final six-round comparison against the previous `main`, replacement-fold acknowledgement p99 fell from 31.19 to 15.42 ms at 15 ms simulated RTT; total maintenance cost stayed essentially unchanged. A prepared 16 MiB snapshot retained about 16 MiB less heap. Batching cache metadata writes, avoiding eager encoder errors, and reusing exclusively created temporary filenames recovered extended zero-RTT throughput from 1.60M to 1.75M entries/s, within 1.1% of main. The 1 ms batch64 workload measured 37,045 entries/s versus main's 36,926. Short zero-RTT throughput remained 6.4% lower and unpinned cold open 19.1% slower; the [investigation](PERFORMANCE_INVESTIGATION.md) includes all results, raw runs, and allocation/page-state controls for the cold-open gap. These measurements do not establish a cold-open improvement.
+See the [recovery measurements and review summary](RECOVERY_RESULTS.md) for the comparison against `c642a4f`, including allocation counts, checkpoint publication, sustained writes and loopback HTTP. The [earlier performance investigation](PERFORMANCE_INVESTIGATION.md) covers the original maintenance and cache-publication changes against their own baseline.
 
 ## What WalTier doesn't do
 

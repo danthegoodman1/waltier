@@ -1,0 +1,4002 @@
+{
+  "versions": {
+    "baseline": "c642a4f4bd72e70357e56dfdca27a3c7833cb4c3",
+    "before": "7435fdb470af77eb5a8948449d561b002f3225c8",
+    "untrimmed": "e7e3d93114ff08b38a696b9804d3d9a13bea6104",
+    "candidate": "60ace0229e28e37614b3c5c98aa055d46422b4e9"
+  },
+  "fixtures": {
+    "resources": "b67240643388cb6b4f7d3bced0d63ae29b8e1736e3075ec9f0b260b32dabcdaa",
+    "review": "dd435f9a237535f1d8066a6f0025417d3ff92e6dc691e5cd8df5444c6de88f47"
+  },
+  "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "platform": "Linux-7.0.0-38-generic-x86_64-with-glibc2.43",
+  "cpu": 2,
+  "warmups": 1,
+  "order": [
+    [
+      "baseline",
+      "before",
+      "untrimmed",
+      "candidate"
+    ],
+    [
+      "before",
+      "untrimmed",
+      "candidate",
+      "baseline"
+    ],
+    [
+      "untrimmed",
+      "candidate",
+      "baseline",
+      "before"
+    ],
+    [
+      "candidate",
+      "baseline",
+      "before",
+      "untrimmed"
+    ],
+    [
+      "candidate",
+      "untrimmed",
+      "before",
+      "baseline"
+    ],
+    [
+      "baseline",
+      "candidate",
+      "untrimmed",
+      "before"
+    ],
+    [
+      "before",
+      "baseline",
+      "candidate",
+      "untrimmed"
+    ],
+    [
+      "untrimmed",
+      "before",
+      "baseline",
+      "candidate"
+    ]
+  ],
+  "runs": {
+    "baseline": [
+      {
+        "small_cold": {
+          "open_us": 60.0,
+          "peak_bytes": 160102.0,
+          "allocations": 1045.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 125.0,
+          "peak_bytes": 229746.0,
+          "allocations": 2092.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "small_poll": {
+          "poll_ns": 1552.0,
+          "peak_bytes": 69652.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 11194.0,
+          "peak_bytes": 33669478.0,
+          "allocations": 4117.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 27217.0,
+          "peak_bytes": 50463090.0,
+          "allocations": 8244.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "live16m_poll": {
+          "poll_ns": 1164838.0,
+          "peak_bytes": 16793620.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 12233.0,
+          "peak_bytes": 16777785.0,
+          "allocations": 47.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 18575.0,
+          "peak_bytes": 50332190.0,
+          "allocations": 72.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 1535.0,
+          "peak_bytes": 90.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.0161,
+          "p99_ms": 0.0464,
+          "total_s": 0.0439,
+          "entries_s": 2800906.9,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4487,
+          "p99_ms": 1.8458,
+          "total_s": 0.3211,
+          "entries_s": 38267.2,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 32.56,
+          "p99_us": 38.61
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 61.0,
+          "peak_bytes": 160102.0,
+          "allocations": 1045.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 128.0,
+          "peak_bytes": 229746.0,
+          "allocations": 2092.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "small_poll": {
+          "poll_ns": 1474.0,
+          "peak_bytes": 69652.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10640.0,
+          "peak_bytes": 33669478.0,
+          "allocations": 4117.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 26934.0,
+          "peak_bytes": 50463090.0,
+          "allocations": 8244.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "live16m_poll": {
+          "poll_ns": 1157392.0,
+          "peak_bytes": 16793620.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 12417.0,
+          "peak_bytes": 16777785.0,
+          "allocations": 47.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 18550.0,
+          "peak_bytes": 50332190.0,
+          "allocations": 72.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 1759.0,
+          "peak_bytes": 90.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.016,
+          "p99_ms": 0.0462,
+          "total_s": 0.0437,
+          "entries_s": 2810818.0,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4458,
+          "p99_ms": 1.848,
+          "total_s": 0.32,
+          "entries_s": 38403.1,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 32.37,
+          "p99_us": 40.61
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 60.0,
+          "peak_bytes": 160102.0,
+          "allocations": 1045.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 125.0,
+          "peak_bytes": 229746.0,
+          "allocations": 2092.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "small_poll": {
+          "poll_ns": 1593.0,
+          "peak_bytes": 69652.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10641.0,
+          "peak_bytes": 33669478.0,
+          "allocations": 4117.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 27527.0,
+          "peak_bytes": 50463090.0,
+          "allocations": 8244.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "live16m_poll": {
+          "poll_ns": 1189223.0,
+          "peak_bytes": 16793620.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 12271.0,
+          "peak_bytes": 16777785.0,
+          "allocations": 47.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 18272.0,
+          "peak_bytes": 50332190.0,
+          "allocations": 72.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 1386.0,
+          "peak_bytes": 90.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.016,
+          "p99_ms": 0.0463,
+          "total_s": 0.0442,
+          "entries_s": 2781757.7,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4432,
+          "p99_ms": 1.8371,
+          "total_s": 0.3201,
+          "entries_s": 38393.6,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 32.39,
+          "p99_us": 37.74
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 60.0,
+          "peak_bytes": 160102.0,
+          "allocations": 1045.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 131.0,
+          "peak_bytes": 229746.0,
+          "allocations": 2092.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "small_poll": {
+          "poll_ns": 1663.0,
+          "peak_bytes": 69652.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10860.0,
+          "peak_bytes": 33669478.0,
+          "allocations": 4117.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 27128.0,
+          "peak_bytes": 50463090.0,
+          "allocations": 8244.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "live16m_poll": {
+          "poll_ns": 1159161.0,
+          "peak_bytes": 16793620.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 12259.0,
+          "peak_bytes": 16777785.0,
+          "allocations": 47.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 18478.0,
+          "peak_bytes": 50332190.0,
+          "allocations": 72.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 1414.0,
+          "peak_bytes": 90.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.016,
+          "p99_ms": 0.0462,
+          "total_s": 0.0436,
+          "entries_s": 2815397.0,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4423,
+          "p99_ms": 1.8677,
+          "total_s": 0.3199,
+          "entries_s": 38408.5,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 32.12,
+          "p99_us": 36.58
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 67.0,
+          "peak_bytes": 160102.0,
+          "allocations": 1045.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 132.0,
+          "peak_bytes": 229746.0,
+          "allocations": 2092.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "small_poll": {
+          "poll_ns": 1687.0,
+          "peak_bytes": 69652.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 11082.0,
+          "peak_bytes": 33669478.0,
+          "allocations": 4117.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 26780.0,
+          "peak_bytes": 50463090.0,
+          "allocations": 8244.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "live16m_poll": {
+          "poll_ns": 1084085.0,
+          "peak_bytes": 16793620.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 12204.0,
+          "peak_bytes": 16777785.0,
+          "allocations": 47.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 18412.0,
+          "peak_bytes": 50332190.0,
+          "allocations": 72.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 1531.0,
+          "peak_bytes": 90.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.0161,
+          "p99_ms": 0.0463,
+          "total_s": 0.0436,
+          "entries_s": 2815655.9,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4431,
+          "p99_ms": 1.8588,
+          "total_s": 0.32,
+          "entries_s": 38400.0,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 32.39,
+          "p99_us": 37.22
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 59.0,
+          "peak_bytes": 160102.0,
+          "allocations": 1045.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 125.0,
+          "peak_bytes": 229746.0,
+          "allocations": 2092.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "small_poll": {
+          "poll_ns": 1625.0,
+          "peak_bytes": 69652.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10627.0,
+          "peak_bytes": 33669478.0,
+          "allocations": 4117.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 27542.0,
+          "peak_bytes": 50463090.0,
+          "allocations": 8244.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "live16m_poll": {
+          "poll_ns": 1168649.0,
+          "peak_bytes": 16793620.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 12292.0,
+          "peak_bytes": 16777785.0,
+          "allocations": 47.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 18115.0,
+          "peak_bytes": 50332190.0,
+          "allocations": 72.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 1409.0,
+          "peak_bytes": 90.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.016,
+          "p99_ms": 0.0466,
+          "total_s": 0.0439,
+          "entries_s": 2800940.6,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4451,
+          "p99_ms": 1.8482,
+          "total_s": 0.3202,
+          "entries_s": 38373.0,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 32.28,
+          "p99_us": 39.6
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 61.0,
+          "peak_bytes": 160102.0,
+          "allocations": 1045.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 124.0,
+          "peak_bytes": 229746.0,
+          "allocations": 2092.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "small_poll": {
+          "poll_ns": 1682.0,
+          "peak_bytes": 69652.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10852.0,
+          "peak_bytes": 33669478.0,
+          "allocations": 4117.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 27183.0,
+          "peak_bytes": 50463090.0,
+          "allocations": 8244.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "live16m_poll": {
+          "poll_ns": 1106110.0,
+          "peak_bytes": 16793620.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 12180.0,
+          "peak_bytes": 16777785.0,
+          "allocations": 47.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 19223.0,
+          "peak_bytes": 50332190.0,
+          "allocations": 72.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 1445.0,
+          "peak_bytes": 90.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.0161,
+          "p99_ms": 0.0461,
+          "total_s": 0.0443,
+          "entries_s": 2773678.2,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4431,
+          "p99_ms": 1.8432,
+          "total_s": 0.3197,
+          "entries_s": 38439.3,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 32.71,
+          "p99_us": 37.85
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 60.0,
+          "peak_bytes": 160102.0,
+          "allocations": 1045.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 124.0,
+          "peak_bytes": 229746.0,
+          "allocations": 2092.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "small_poll": {
+          "poll_ns": 1543.0,
+          "peak_bytes": 69652.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 11118.0,
+          "peak_bytes": 33669478.0,
+          "allocations": 4117.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 27045.0,
+          "peak_bytes": 50463090.0,
+          "allocations": 8244.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "live16m_poll": {
+          "poll_ns": 1116620.0,
+          "peak_bytes": 16793620.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 12166.0,
+          "peak_bytes": 16777785.0,
+          "allocations": 47.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 18527.0,
+          "peak_bytes": 50332190.0,
+          "allocations": 72.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 1284.0,
+          "peak_bytes": 90.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.016,
+          "p99_ms": 0.0463,
+          "total_s": 0.0437,
+          "entries_s": 2809386.1,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4466,
+          "p99_ms": 1.8457,
+          "total_s": 0.3199,
+          "entries_s": 38416.9,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 32.4,
+          "p99_us": 36.69
+        }
+      }
+    ],
+    "before": [
+      {
+        "small_cold": {
+          "open_us": 66.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 137.0,
+          "peak_bytes": 229833.0,
+          "allocations": 2092.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "small_poll": {
+          "poll_ns": 1552.0,
+          "peak_bytes": 69652.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10644.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 27234.0,
+          "peak_bytes": 50463177.0,
+          "allocations": 8244.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "live16m_poll": {
+          "poll_ns": 1195453.0,
+          "peak_bytes": 16793620.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 13350.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 18522.0,
+          "peak_bytes": 50332241.0,
+          "allocations": 60.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 1993.0,
+          "peak_bytes": 90.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.0161,
+          "p99_ms": 0.0462,
+          "total_s": 0.0455,
+          "entries_s": 2702034.0,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4598,
+          "p99_ms": 1.8428,
+          "total_s": 0.3202,
+          "entries_s": 38378.7,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.58,
+          "p99_us": 36.7
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 64.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 140.0,
+          "peak_bytes": 229833.0,
+          "allocations": 2092.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "small_poll": {
+          "poll_ns": 1608.0,
+          "peak_bytes": 69652.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10810.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 27330.0,
+          "peak_bytes": 50463177.0,
+          "allocations": 8244.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "live16m_poll": {
+          "poll_ns": 1121277.0,
+          "peak_bytes": 16793620.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 12581.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 18425.0,
+          "peak_bytes": 50332241.0,
+          "allocations": 60.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 1365.0,
+          "peak_bytes": 90.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.0159,
+          "p99_ms": 0.0456,
+          "total_s": 0.0451,
+          "entries_s": 2727372.5,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4716,
+          "p99_ms": 1.8422,
+          "total_s": 0.3212,
+          "entries_s": 38260.7,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.45,
+          "p99_us": 33.33
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 66.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 142.0,
+          "peak_bytes": 229833.0,
+          "allocations": 2092.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "small_poll": {
+          "poll_ns": 1658.0,
+          "peak_bytes": 69652.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10505.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 26909.0,
+          "peak_bytes": 50463177.0,
+          "allocations": 8244.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "live16m_poll": {
+          "poll_ns": 1078683.0,
+          "peak_bytes": 16793620.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 12237.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 18253.0,
+          "peak_bytes": 50332241.0,
+          "allocations": 60.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 1276.0,
+          "peak_bytes": 90.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.0161,
+          "p99_ms": 0.0462,
+          "total_s": 0.0457,
+          "entries_s": 2689750.6,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4464,
+          "p99_ms": 1.8347,
+          "total_s": 0.3205,
+          "entries_s": 38334.8,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.44,
+          "p99_us": 34.26
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 62.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 130.0,
+          "peak_bytes": 229833.0,
+          "allocations": 2092.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "small_poll": {
+          "poll_ns": 1562.0,
+          "peak_bytes": 69652.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10612.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 27743.0,
+          "peak_bytes": 50463177.0,
+          "allocations": 8244.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "live16m_poll": {
+          "poll_ns": 1274121.0,
+          "peak_bytes": 16793620.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 12182.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 18768.0,
+          "peak_bytes": 50332241.0,
+          "allocations": 60.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 1325.0,
+          "peak_bytes": 90.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.0159,
+          "p99_ms": 0.046,
+          "total_s": 0.0449,
+          "entries_s": 2734078.3,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4423,
+          "p99_ms": 1.8441,
+          "total_s": 0.32,
+          "entries_s": 38403.0,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.42,
+          "p99_us": 33.79
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 63.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 140.0,
+          "peak_bytes": 229833.0,
+          "allocations": 2092.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "small_poll": {
+          "poll_ns": 1759.0,
+          "peak_bytes": 69652.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10964.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 27692.0,
+          "peak_bytes": 50463177.0,
+          "allocations": 8244.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "live16m_poll": {
+          "poll_ns": 1106688.0,
+          "peak_bytes": 16793620.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 12226.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 18444.0,
+          "peak_bytes": 50332241.0,
+          "allocations": 60.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 1159.0,
+          "peak_bytes": 90.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.016,
+          "p99_ms": 0.0463,
+          "total_s": 0.0451,
+          "entries_s": 2724760.5,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4464,
+          "p99_ms": 1.8232,
+          "total_s": 0.3202,
+          "entries_s": 38371.2,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.44,
+          "p99_us": 36.7
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 61.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 129.0,
+          "peak_bytes": 229833.0,
+          "allocations": 2092.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "small_poll": {
+          "poll_ns": 1519.0,
+          "peak_bytes": 69652.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10861.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 27764.0,
+          "peak_bytes": 50463177.0,
+          "allocations": 8244.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "live16m_poll": {
+          "poll_ns": 1110311.0,
+          "peak_bytes": 16793620.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 12315.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 19091.0,
+          "peak_bytes": 50332241.0,
+          "allocations": 60.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 1700.0,
+          "peak_bytes": 90.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.016,
+          "p99_ms": 0.0456,
+          "total_s": 0.045,
+          "entries_s": 2728656.1,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4444,
+          "p99_ms": 1.8474,
+          "total_s": 0.3201,
+          "entries_s": 38384.0,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.58,
+          "p99_us": 34.21
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 62.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 137.0,
+          "peak_bytes": 229833.0,
+          "allocations": 2092.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "small_poll": {
+          "poll_ns": 1725.0,
+          "peak_bytes": 69652.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10713.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 26987.0,
+          "peak_bytes": 50463177.0,
+          "allocations": 8244.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "live16m_poll": {
+          "poll_ns": 1172377.0,
+          "peak_bytes": 16793620.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 13266.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 18350.0,
+          "peak_bytes": 50332241.0,
+          "allocations": 60.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 1685.0,
+          "peak_bytes": 90.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.0161,
+          "p99_ms": 0.0466,
+          "total_s": 0.0453,
+          "entries_s": 2711653.0,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4458,
+          "p99_ms": 1.8262,
+          "total_s": 0.3207,
+          "entries_s": 38310.8,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.6,
+          "p99_us": 34.33
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 65.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 138.0,
+          "peak_bytes": 229833.0,
+          "allocations": 2092.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "small_poll": {
+          "poll_ns": 1661.0,
+          "peak_bytes": 69652.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10676.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 27604.0,
+          "peak_bytes": 50463177.0,
+          "allocations": 8244.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "live16m_poll": {
+          "poll_ns": 1129504.0,
+          "peak_bytes": 16793620.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 12492.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 18713.0,
+          "peak_bytes": 50332241.0,
+          "allocations": 60.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 1482.0,
+          "peak_bytes": 90.0,
+          "allocations": 3.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.0161,
+          "p99_ms": 0.0461,
+          "total_s": 0.0451,
+          "entries_s": 2726083.3,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4425,
+          "p99_ms": 1.8193,
+          "total_s": 0.3203,
+          "entries_s": 38364.0,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.1,
+          "p99_us": 35.54
+        }
+      }
+    ],
+    "untrimmed": [
+      {
+        "small_cold": {
+          "open_us": 63.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 48.0,
+          "peak_bytes": 160032.0,
+          "allocations": 1042.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "small_poll": {
+          "poll_ns": 496.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 11579.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 6012.0,
+          "peak_bytes": 33669408.0,
+          "allocations": 4114.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "live16m_poll": {
+          "poll_ns": 1013.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 7198.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 4451.0,
+          "peak_bytes": 16777832.0,
+          "allocations": 21.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 924.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.0161,
+          "p99_ms": 0.0412,
+          "total_s": 0.0464,
+          "entries_s": 2645660.8,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4485,
+          "p99_ms": 1.844,
+          "total_s": 0.3208,
+          "entries_s": 38298.6,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.4,
+          "p99_us": 34.88
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 62.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 44.0,
+          "peak_bytes": 160032.0,
+          "allocations": 1042.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "small_poll": {
+          "poll_ns": 455.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10631.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 5317.0,
+          "peak_bytes": 33669408.0,
+          "allocations": 4114.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "live16m_poll": {
+          "poll_ns": 973.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 6267.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 3949.0,
+          "peak_bytes": 16777832.0,
+          "allocations": 21.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 697.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.0161,
+          "p99_ms": 0.0414,
+          "total_s": 0.0461,
+          "entries_s": 2666120.1,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4476,
+          "p99_ms": 1.8434,
+          "total_s": 0.3204,
+          "entries_s": 38351.7,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.67,
+          "p99_us": 34.28
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 63.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 44.0,
+          "peak_bytes": 160032.0,
+          "allocations": 1042.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "small_poll": {
+          "poll_ns": 405.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 11175.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 5339.0,
+          "peak_bytes": 33669408.0,
+          "allocations": 4114.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "live16m_poll": {
+          "poll_ns": 1105.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 6245.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 4115.0,
+          "peak_bytes": 16777832.0,
+          "allocations": 21.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 718.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.0161,
+          "p99_ms": 0.0411,
+          "total_s": 0.046,
+          "entries_s": 2668714.6,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4433,
+          "p99_ms": 1.8524,
+          "total_s": 0.3198,
+          "entries_s": 38419.1,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.51,
+          "p99_us": 34.8
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 62.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 43.0,
+          "peak_bytes": 160032.0,
+          "allocations": 1042.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "small_poll": {
+          "poll_ns": 562.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10665.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 5347.0,
+          "peak_bytes": 33669408.0,
+          "allocations": 4114.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "live16m_poll": {
+          "poll_ns": 1283.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 6426.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 4052.0,
+          "peak_bytes": 16777832.0,
+          "allocations": 21.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 675.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.0159,
+          "p99_ms": 0.0404,
+          "total_s": 0.0458,
+          "entries_s": 2683679.4,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4468,
+          "p99_ms": 1.8433,
+          "total_s": 0.3204,
+          "entries_s": 38350.4,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.58,
+          "p99_us": 34.88
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 61.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 44.0,
+          "peak_bytes": 160032.0,
+          "allocations": 1042.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "small_poll": {
+          "poll_ns": 415.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10482.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 5235.0,
+          "peak_bytes": 33669408.0,
+          "allocations": 4114.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "live16m_poll": {
+          "poll_ns": 750.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 6302.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 3995.0,
+          "peak_bytes": 16777832.0,
+          "allocations": 21.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 746.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.016,
+          "p99_ms": 0.0394,
+          "total_s": 0.0456,
+          "entries_s": 2693028.5,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4526,
+          "p99_ms": 1.8461,
+          "total_s": 0.3209,
+          "entries_s": 38286.5,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.42,
+          "p99_us": 35.15
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 62.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 45.0,
+          "peak_bytes": 160032.0,
+          "allocations": 1042.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "small_poll": {
+          "poll_ns": 465.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10928.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 5389.0,
+          "peak_bytes": 33669408.0,
+          "allocations": 4114.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "live16m_poll": {
+          "poll_ns": 830.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 6725.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 4185.0,
+          "peak_bytes": 16777832.0,
+          "allocations": 21.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 948.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.0161,
+          "p99_ms": 0.0401,
+          "total_s": 0.0462,
+          "entries_s": 2658044.2,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4522,
+          "p99_ms": 1.8444,
+          "total_s": 0.3212,
+          "entries_s": 38257.6,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.5,
+          "p99_us": 35.03
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 62.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 44.0,
+          "peak_bytes": 160032.0,
+          "allocations": 1042.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "small_poll": {
+          "poll_ns": 413.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10857.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 5316.0,
+          "peak_bytes": 33669408.0,
+          "allocations": 4114.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "live16m_poll": {
+          "poll_ns": 894.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 6445.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 4124.0,
+          "peak_bytes": 16777832.0,
+          "allocations": 21.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 582.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.0161,
+          "p99_ms": 0.0384,
+          "total_s": 0.0459,
+          "entries_s": 2677646.5,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4426,
+          "p99_ms": 1.8426,
+          "total_s": 0.3203,
+          "entries_s": 38366.6,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.31,
+          "p99_us": 36.98
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 63.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 51.0,
+          "peak_bytes": 160032.0,
+          "allocations": 1042.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "small_poll": {
+          "poll_ns": 475.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10736.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 5388.0,
+          "peak_bytes": 33669408.0,
+          "allocations": 4114.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "live16m_poll": {
+          "poll_ns": 843.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 6419.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 4070.0,
+          "peak_bytes": 16777832.0,
+          "allocations": 21.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 542.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 67138560.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.016,
+          "p99_ms": 0.0409,
+          "total_s": 0.0454,
+          "entries_s": 2706838.5,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4594,
+          "p99_ms": 1.8495,
+          "total_s": 0.3203,
+          "entries_s": 38358.1,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.41,
+          "p99_us": 34.44
+        }
+      }
+    ],
+    "candidate": [
+      {
+        "small_cold": {
+          "open_us": 63.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 44.0,
+          "peak_bytes": 160032.0,
+          "allocations": 1042.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "small_poll": {
+          "poll_ns": 500.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10731.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 5359.0,
+          "peak_bytes": 33669408.0,
+          "allocations": 4114.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "live16m_poll": {
+          "poll_ns": 821.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 6329.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 4039.0,
+          "peak_bytes": 16777832.0,
+          "allocations": 21.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 577.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 30720.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.0162,
+          "p99_ms": 0.0404,
+          "total_s": 0.0462,
+          "entries_s": 2659245.5,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4433,
+          "p99_ms": 1.8434,
+          "total_s": 0.3203,
+          "entries_s": 38365.3,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.61,
+          "p99_us": 36.57
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 64.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 44.0,
+          "peak_bytes": 160032.0,
+          "allocations": 1042.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "small_poll": {
+          "poll_ns": 367.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10786.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 5323.0,
+          "peak_bytes": 33669408.0,
+          "allocations": 4114.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "live16m_poll": {
+          "poll_ns": 694.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 6402.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 3976.0,
+          "peak_bytes": 16777832.0,
+          "allocations": 21.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 478.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 30720.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.0161,
+          "p99_ms": 0.0395,
+          "total_s": 0.0459,
+          "entries_s": 2679027.6,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.469,
+          "p99_ms": 1.8502,
+          "total_s": 0.323,
+          "entries_s": 38044.6,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.29,
+          "p99_us": 38.14
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 66.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 47.0,
+          "peak_bytes": 160032.0,
+          "allocations": 1042.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "small_poll": {
+          "poll_ns": 399.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10930.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 5232.0,
+          "peak_bytes": 33669408.0,
+          "allocations": 4114.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "live16m_poll": {
+          "poll_ns": 789.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 7130.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 4394.0,
+          "peak_bytes": 16777832.0,
+          "allocations": 21.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 865.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 30720.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.0162,
+          "p99_ms": 0.0388,
+          "total_s": 0.0458,
+          "entries_s": 2683798.8,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4476,
+          "p99_ms": 1.8482,
+          "total_s": 0.321,
+          "entries_s": 38283.4,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.3,
+          "p99_us": 38.85
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 64.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 64.0,
+          "peak_bytes": 160032.0,
+          "allocations": 1042.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "small_poll": {
+          "poll_ns": 600.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10981.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 5262.0,
+          "peak_bytes": 33669408.0,
+          "allocations": 4114.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "live16m_poll": {
+          "poll_ns": 890.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 6381.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 4083.0,
+          "peak_bytes": 16777832.0,
+          "allocations": 21.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 564.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 30720.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.016,
+          "p99_ms": 0.0403,
+          "total_s": 0.0456,
+          "entries_s": 2696642.1,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4443,
+          "p99_ms": 1.8415,
+          "total_s": 0.3202,
+          "entries_s": 38377.4,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.33,
+          "p99_us": 35.02
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 63.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 45.0,
+          "peak_bytes": 160032.0,
+          "allocations": 1042.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "small_poll": {
+          "poll_ns": 434.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10529.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 5415.0,
+          "peak_bytes": 33669408.0,
+          "allocations": 4114.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "live16m_poll": {
+          "poll_ns": 695.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 6455.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 4175.0,
+          "peak_bytes": 16777832.0,
+          "allocations": 21.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 1023.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 30720.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.0161,
+          "p99_ms": 0.0402,
+          "total_s": 0.0459,
+          "entries_s": 2677321.9,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4507,
+          "p99_ms": 1.8505,
+          "total_s": 0.3206,
+          "entries_s": 38328.9,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.41,
+          "p99_us": 36.95
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 64.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 44.0,
+          "peak_bytes": 160032.0,
+          "allocations": 1042.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "small_poll": {
+          "poll_ns": 407.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10503.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 5361.0,
+          "peak_bytes": 33669408.0,
+          "allocations": 4114.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "live16m_poll": {
+          "poll_ns": 681.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 6360.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 4029.0,
+          "peak_bytes": 16777832.0,
+          "allocations": 21.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 701.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 30720.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.0161,
+          "p99_ms": 0.0434,
+          "total_s": 0.046,
+          "entries_s": 2670501.9,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4425,
+          "p99_ms": 1.8429,
+          "total_s": 0.32,
+          "entries_s": 38399.9,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.26,
+          "p99_us": 35.25
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 63.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 44.0,
+          "peak_bytes": 160032.0,
+          "allocations": 1042.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "small_poll": {
+          "poll_ns": 389.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10600.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 5317.0,
+          "peak_bytes": 33669408.0,
+          "allocations": 4114.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "live16m_poll": {
+          "poll_ns": 663.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 6312.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 4013.0,
+          "peak_bytes": 16777832.0,
+          "allocations": 21.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 646.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 30720.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.016,
+          "p99_ms": 0.0413,
+          "total_s": 0.0459,
+          "entries_s": 2674838.7,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4426,
+          "p99_ms": 1.844,
+          "total_s": 0.3206,
+          "entries_s": 38330.3,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.75,
+          "p99_us": 36.3
+        }
+      },
+      {
+        "small_cold": {
+          "open_us": 63.0,
+          "peak_bytes": 160189.0,
+          "allocations": 1047.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 69641.0,
+          "wal_publications": 1.0
+        },
+        "small_warm": {
+          "open_us": 51.0,
+          "peak_bytes": 160032.0,
+          "allocations": 1042.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "small_poll": {
+          "poll_ns": 421.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "live16m_cold": {
+          "open_us": 10538.0,
+          "peak_bytes": 33669565.0,
+          "allocations": 4119.0,
+          "gets": 1.0,
+          "hits": 0.0,
+          "downloaded": 16793609.0,
+          "wal_publications": 1.0
+        },
+        "live16m_warm": {
+          "open_us": 5304.0,
+          "peak_bytes": 33669408.0,
+          "allocations": 4114.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "live16m_poll": {
+          "poll_ns": 712.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "snapshot16m_cold": {
+          "open_us": 6399.0,
+          "peak_bytes": 16777842.0,
+          "allocations": 33.0,
+          "gets": 2.0,
+          "hits": 0.0,
+          "downloaded": 16777295.0,
+          "wal_publications": 1.0
+        },
+        "snapshot16m_warm": {
+          "open_us": 4024.0,
+          "peak_bytes": 16777832.0,
+          "allocations": 21.0,
+          "gets": 0.0,
+          "hits": 1.0,
+          "downloaded": 0.0,
+          "wal_publications": 0.0
+        },
+        "snapshot16m_poll": {
+          "poll_ns": 659.0,
+          "peak_bytes": 8.0,
+          "allocations": 1.0,
+          "hits": 1.0
+        },
+        "spare": {
+          "retained_bytes": 30720.0,
+          "image_bytes": 5129.0
+        },
+        "extended_batch64_rtt0": {
+          "commits": 1920.0,
+          "entries": 122880.0,
+          "p50_ms": 0.016,
+          "p99_ms": 0.0389,
+          "total_s": 0.0456,
+          "entries_s": 2692527.6,
+          "uploaded_bytes_per_entry": 579.3,
+          "gets": 0.0,
+          "puts": 2160.0,
+          "deletes": 119.0
+        },
+        "steady_batch64_rtt1": {
+          "commits": 192.0,
+          "entries": 12288.0,
+          "p50_ms": 1.4461,
+          "p99_ms": 1.8434,
+          "total_s": 0.3207,
+          "entries_s": 38317.5,
+          "uploaded_bytes_per_entry": 579.2,
+          "gets": 0.0,
+          "puts": 216.0,
+          "deletes": 11.0
+        },
+        "pooled_put": {
+          "connections": 1.0,
+          "samples": 256.0,
+          "warmups": 8.0,
+          "p50_us": 28.64,
+          "p99_us": 35.01
+        }
+      }
+    ]
+  },
+  "medians": {
+    "baseline": {
+      "small_cold": {
+        "open_us": 60.0,
+        "peak_bytes": 160102.0,
+        "allocations": 1045.0,
+        "gets": 1.0,
+        "hits": 0.0,
+        "downloaded": 69641.0,
+        "wal_publications": 1.0
+      },
+      "small_warm": {
+        "open_us": 125.0,
+        "peak_bytes": 229746.0,
+        "allocations": 2092.0,
+        "gets": 0.0,
+        "hits": 1.0,
+        "downloaded": 0.0,
+        "wal_publications": 1.0
+      },
+      "small_poll": {
+        "poll_ns": 1609.0,
+        "peak_bytes": 69652.0,
+        "allocations": 3.0,
+        "hits": 1.0
+      },
+      "live16m_cold": {
+        "open_us": 10856.0,
+        "peak_bytes": 33669478.0,
+        "allocations": 4117.0,
+        "gets": 1.0,
+        "hits": 0.0,
+        "downloaded": 16793609.0,
+        "wal_publications": 1.0
+      },
+      "live16m_warm": {
+        "open_us": 27155.5,
+        "peak_bytes": 50463090.0,
+        "allocations": 8244.0,
+        "gets": 0.0,
+        "hits": 1.0,
+        "downloaded": 0.0,
+        "wal_publications": 1.0
+      },
+      "live16m_poll": {
+        "poll_ns": 1158276.5,
+        "peak_bytes": 16793620.0,
+        "allocations": 3.0,
+        "hits": 1.0
+      },
+      "snapshot16m_cold": {
+        "open_us": 12246.0,
+        "peak_bytes": 16777785.0,
+        "allocations": 47.0,
+        "gets": 2.0,
+        "hits": 0.0,
+        "downloaded": 16777295.0,
+        "wal_publications": 1.0
+      },
+      "snapshot16m_warm": {
+        "open_us": 18502.5,
+        "peak_bytes": 50332190.0,
+        "allocations": 72.0,
+        "gets": 0.0,
+        "hits": 1.0,
+        "downloaded": 0.0,
+        "wal_publications": 1.0
+      },
+      "snapshot16m_poll": {
+        "poll_ns": 1429.5,
+        "peak_bytes": 90.0,
+        "allocations": 3.0,
+        "hits": 1.0
+      },
+      "spare": {
+        "retained_bytes": 67138560.0,
+        "image_bytes": 5129.0
+      },
+      "extended_batch64_rtt0": {
+        "commits": 1920.0,
+        "entries": 122880.0,
+        "p50_ms": 0.016,
+        "p99_ms": 0.0463,
+        "total_s": 0.043800000000000006,
+        "entries_s": 2805163.35,
+        "uploaded_bytes_per_entry": 579.3,
+        "gets": 0.0,
+        "puts": 2160.0,
+        "deletes": 119.0
+      },
+      "steady_batch64_rtt1": {
+        "commits": 192.0,
+        "entries": 12288.0,
+        "p50_ms": 1.44415,
+        "p99_ms": 1.8469000000000002,
+        "total_s": 0.32,
+        "entries_s": 38401.55,
+        "uploaded_bytes_per_entry": 579.2,
+        "gets": 0.0,
+        "puts": 216.0,
+        "deletes": 11.0
+      },
+      "pooled_put": {
+        "connections": 1.0,
+        "samples": 256.0,
+        "warmups": 8.0,
+        "p50_us": 32.39,
+        "p99_us": 37.795
+      }
+    },
+    "before": {
+      "small_cold": {
+        "open_us": 63.5,
+        "peak_bytes": 160189.0,
+        "allocations": 1047.0,
+        "gets": 1.0,
+        "hits": 0.0,
+        "downloaded": 69641.0,
+        "wal_publications": 1.0
+      },
+      "small_warm": {
+        "open_us": 137.5,
+        "peak_bytes": 229833.0,
+        "allocations": 2092.0,
+        "gets": 0.0,
+        "hits": 1.0,
+        "downloaded": 0.0,
+        "wal_publications": 1.0
+      },
+      "small_poll": {
+        "poll_ns": 1633.0,
+        "peak_bytes": 69652.0,
+        "allocations": 3.0,
+        "hits": 1.0
+      },
+      "live16m_cold": {
+        "open_us": 10694.5,
+        "peak_bytes": 33669565.0,
+        "allocations": 4119.0,
+        "gets": 1.0,
+        "hits": 0.0,
+        "downloaded": 16793609.0,
+        "wal_publications": 1.0
+      },
+      "live16m_warm": {
+        "open_us": 27467.0,
+        "peak_bytes": 50463177.0,
+        "allocations": 8244.0,
+        "gets": 0.0,
+        "hits": 1.0,
+        "downloaded": 0.0,
+        "wal_publications": 1.0
+      },
+      "live16m_poll": {
+        "poll_ns": 1125390.5,
+        "peak_bytes": 16793620.0,
+        "allocations": 3.0,
+        "hits": 1.0
+      },
+      "snapshot16m_cold": {
+        "open_us": 12403.5,
+        "peak_bytes": 16777842.0,
+        "allocations": 33.0,
+        "gets": 2.0,
+        "hits": 0.0,
+        "downloaded": 16777295.0,
+        "wal_publications": 1.0
+      },
+      "snapshot16m_warm": {
+        "open_us": 18483.0,
+        "peak_bytes": 50332241.0,
+        "allocations": 60.0,
+        "gets": 0.0,
+        "hits": 1.0,
+        "downloaded": 0.0,
+        "wal_publications": 1.0
+      },
+      "snapshot16m_poll": {
+        "poll_ns": 1423.5,
+        "peak_bytes": 90.0,
+        "allocations": 3.0,
+        "hits": 1.0
+      },
+      "spare": {
+        "retained_bytes": 67138560.0,
+        "image_bytes": 5129.0
+      },
+      "extended_batch64_rtt0": {
+        "commits": 1920.0,
+        "entries": 122880.0,
+        "p50_ms": 0.016050000000000002,
+        "p99_ms": 0.04615,
+        "total_s": 0.0451,
+        "entries_s": 2725421.9,
+        "uploaded_bytes_per_entry": 579.3,
+        "gets": 0.0,
+        "puts": 2160.0,
+        "deletes": 119.0
+      },
+      "steady_batch64_rtt1": {
+        "commits": 192.0,
+        "entries": 12288.0,
+        "p50_ms": 1.4461,
+        "p99_ms": 1.83845,
+        "total_s": 0.32025,
+        "entries_s": 38367.6,
+        "uploaded_bytes_per_entry": 579.2,
+        "gets": 0.0,
+        "puts": 216.0,
+        "deletes": 11.0
+      },
+      "pooled_put": {
+        "connections": 1.0,
+        "samples": 256.0,
+        "warmups": 8.0,
+        "p50_us": 28.445,
+        "p99_us": 34.295
+      }
+    },
+    "untrimmed": {
+      "small_cold": {
+        "open_us": 62.0,
+        "peak_bytes": 160189.0,
+        "allocations": 1047.0,
+        "gets": 1.0,
+        "hits": 0.0,
+        "downloaded": 69641.0,
+        "wal_publications": 1.0
+      },
+      "small_warm": {
+        "open_us": 44.0,
+        "peak_bytes": 160032.0,
+        "allocations": 1042.0,
+        "gets": 0.0,
+        "hits": 1.0,
+        "downloaded": 0.0,
+        "wal_publications": 0.0
+      },
+      "small_poll": {
+        "poll_ns": 460.0,
+        "peak_bytes": 8.0,
+        "allocations": 1.0,
+        "hits": 1.0
+      },
+      "live16m_cold": {
+        "open_us": 10796.5,
+        "peak_bytes": 33669565.0,
+        "allocations": 4119.0,
+        "gets": 1.0,
+        "hits": 0.0,
+        "downloaded": 16793609.0,
+        "wal_publications": 1.0
+      },
+      "live16m_warm": {
+        "open_us": 5343.0,
+        "peak_bytes": 33669408.0,
+        "allocations": 4114.0,
+        "gets": 0.0,
+        "hits": 1.0,
+        "downloaded": 0.0,
+        "wal_publications": 0.0
+      },
+      "live16m_poll": {
+        "poll_ns": 933.5,
+        "peak_bytes": 8.0,
+        "allocations": 1.0,
+        "hits": 1.0
+      },
+      "snapshot16m_cold": {
+        "open_us": 6422.5,
+        "peak_bytes": 16777842.0,
+        "allocations": 33.0,
+        "gets": 2.0,
+        "hits": 0.0,
+        "downloaded": 16777295.0,
+        "wal_publications": 1.0
+      },
+      "snapshot16m_warm": {
+        "open_us": 4092.5,
+        "peak_bytes": 16777832.0,
+        "allocations": 21.0,
+        "gets": 0.0,
+        "hits": 1.0,
+        "downloaded": 0.0,
+        "wal_publications": 0.0
+      },
+      "snapshot16m_poll": {
+        "poll_ns": 707.5,
+        "peak_bytes": 8.0,
+        "allocations": 1.0,
+        "hits": 1.0
+      },
+      "spare": {
+        "retained_bytes": 67138560.0,
+        "image_bytes": 5129.0
+      },
+      "extended_batch64_rtt0": {
+        "commits": 1920.0,
+        "entries": 122880.0,
+        "p50_ms": 0.0161,
+        "p99_ms": 0.04065,
+        "total_s": 0.045950000000000005,
+        "entries_s": 2673180.55,
+        "uploaded_bytes_per_entry": 579.3,
+        "gets": 0.0,
+        "puts": 2160.0,
+        "deletes": 119.0
+      },
+      "steady_batch64_rtt1": {
+        "commits": 192.0,
+        "entries": 12288.0,
+        "p50_ms": 1.4480499999999998,
+        "p99_ms": 1.8442,
+        "total_s": 0.3204,
+        "entries_s": 38351.05,
+        "uploaded_bytes_per_entry": 579.2,
+        "gets": 0.0,
+        "puts": 216.0,
+        "deletes": 11.0
+      },
+      "pooled_put": {
+        "connections": 1.0,
+        "samples": 256.0,
+        "warmups": 8.0,
+        "p50_us": 28.46,
+        "p99_us": 34.88
+      }
+    },
+    "candidate": {
+      "small_cold": {
+        "open_us": 63.5,
+        "peak_bytes": 160189.0,
+        "allocations": 1047.0,
+        "gets": 1.0,
+        "hits": 0.0,
+        "downloaded": 69641.0,
+        "wal_publications": 1.0
+      },
+      "small_warm": {
+        "open_us": 44.5,
+        "peak_bytes": 160032.0,
+        "allocations": 1042.0,
+        "gets": 0.0,
+        "hits": 1.0,
+        "downloaded": 0.0,
+        "wal_publications": 0.0
+      },
+      "small_poll": {
+        "poll_ns": 414.0,
+        "peak_bytes": 8.0,
+        "allocations": 1.0,
+        "hits": 1.0
+      },
+      "live16m_cold": {
+        "open_us": 10665.5,
+        "peak_bytes": 33669565.0,
+        "allocations": 4119.0,
+        "gets": 1.0,
+        "hits": 0.0,
+        "downloaded": 16793609.0,
+        "wal_publications": 1.0
+      },
+      "live16m_warm": {
+        "open_us": 5320.0,
+        "peak_bytes": 33669408.0,
+        "allocations": 4114.0,
+        "gets": 0.0,
+        "hits": 1.0,
+        "downloaded": 0.0,
+        "wal_publications": 0.0
+      },
+      "live16m_poll": {
+        "poll_ns": 703.5,
+        "peak_bytes": 8.0,
+        "allocations": 1.0,
+        "hits": 1.0
+      },
+      "snapshot16m_cold": {
+        "open_us": 6390.0,
+        "peak_bytes": 16777842.0,
+        "allocations": 33.0,
+        "gets": 2.0,
+        "hits": 0.0,
+        "downloaded": 16777295.0,
+        "wal_publications": 1.0
+      },
+      "snapshot16m_warm": {
+        "open_us": 4034.0,
+        "peak_bytes": 16777832.0,
+        "allocations": 21.0,
+        "gets": 0.0,
+        "hits": 1.0,
+        "downloaded": 0.0,
+        "wal_publications": 0.0
+      },
+      "snapshot16m_poll": {
+        "poll_ns": 652.5,
+        "peak_bytes": 8.0,
+        "allocations": 1.0,
+        "hits": 1.0
+      },
+      "spare": {
+        "retained_bytes": 30720.0,
+        "image_bytes": 5129.0
+      },
+      "extended_batch64_rtt0": {
+        "commits": 1920.0,
+        "entries": 122880.0,
+        "p50_ms": 0.0161,
+        "p99_ms": 0.04025,
+        "total_s": 0.0459,
+        "entries_s": 2678174.75,
+        "uploaded_bytes_per_entry": 579.3,
+        "gets": 0.0,
+        "puts": 2160.0,
+        "deletes": 119.0
+      },
+      "steady_batch64_rtt1": {
+        "commits": 192.0,
+        "entries": 12288.0,
+        "p50_ms": 1.4451999999999998,
+        "p99_ms": 1.8437000000000001,
+        "total_s": 0.3206,
+        "entries_s": 38329.600000000006,
+        "uploaded_bytes_per_entry": 579.2,
+        "gets": 0.0,
+        "puts": 216.0,
+        "deletes": 11.0
+      },
+      "pooled_put": {
+        "connections": 1.0,
+        "samples": 256.0,
+        "warmups": 8.0,
+        "p50_us": 28.369999999999997,
+        "p99_us": 36.435
+      }
+    }
+  }
+}
