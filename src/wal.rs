@@ -537,10 +537,15 @@ impl<A: WalApp> WalTier<A> {
             match self.try_install(&entries) {
                 Ok(true) => {
                     let count = entries.len() as u64;
-                    for (i, entry) in entries.into_iter().enumerate() {
+                    for (i, mut entry) in entries.into_iter().enumerate() {
                         self.core
                             .app
                             .apply(&mut self.core.state, first + i as u64, &entry);
+                        // The caller may have reserved far more than the
+                        // encoded entry length. Only trim accepted buffers.
+                        if entry.capacity() > entry.len().saturating_mul(2) {
+                            entry.shrink_to_fit();
+                        }
                         self.core.image.entries.push_back(entry);
                     }
                     self.maybe_trigger_compaction();
@@ -1108,18 +1113,46 @@ mod publication_tests {
     use super::*;
     use crate::MemoryStore;
 
+    struct Count;
+    impl WalApp for Count {
+        type State = usize;
+        fn init(&self) -> usize {
+            0
+        }
+        fn apply(&self, count: &mut usize, _: Lsn, _: &[u8]) {
+            *count += 1;
+        }
+    }
+
+    #[test]
+    fn only_accepted_entries_release_large_spare_capacity() {
+        let mut wal = WalTier::open(
+            Arc::new(MemoryStore::new()),
+            Count,
+            Options {
+                max_live_entries: 1,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        let spare = || {
+            let mut entry = Vec::with_capacity(64 << 10);
+            entry.push(7);
+            entry
+        };
+        wal.write(spare()).unwrap();
+        assert_eq!(wal.core.image.entries[0], [7]);
+        assert!(wal.core.image.entries[0].capacity() <= 2);
+        let rejected = wal.write(spare()).unwrap_err();
+        assert_eq!(rejected.outcome, MutationOutcome::NotApplied);
+        assert_eq!(rejected.entries[0], [7]);
+        assert!(rejected.entries[0].capacity() >= 64 << 10);
+    }
+
     #[cfg(feature = "sim")]
     #[test]
     fn undecodable_cache_hit_retries_once_without_a_validator() {
         use crate::sim::SimStore;
-        struct Empty;
-        impl WalApp for Empty {
-            type State = ();
-            fn init(&self) {}
-            fn apply(&self, _: &mut (), _: Lsn, _: &[u8]) {
-                unreachable!()
-            }
-        }
         let inner = Arc::new(MemoryStore::new());
         let dir = tempfile::tempdir().unwrap();
         let opts = Options::new(dir.path());
@@ -1128,7 +1161,7 @@ mod publication_tests {
         let cache = Cache::new(dir.path(), inner.cache_namespace().as_deref(), "wal");
         cache.save_wal(&tag, b"good checksum, invalid WTL1");
         let store = Arc::new(SimStore::new(inner));
-        let replica = Replica::open(store.clone(), Empty, opts).unwrap();
+        let replica = Replica::open(store.clone(), Count, opts).unwrap();
         assert_eq!(replica.tip(), None);
         assert_eq!((store.stats().not_modified, store.stats().gets), (1, 1));
         assert_eq!(&*cache.load_wal(128).unwrap().1, wal);
