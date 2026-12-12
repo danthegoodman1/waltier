@@ -48,10 +48,10 @@ Use deterministic channel schedules, a recording object store and the independen
 
 | Status | Type | Item | Evidence / Gap |
 | --- | --- | --- | --- |
-| Incomplete | Scope | 2A. Enforce a single key policy | Missing checked construction and migration notes. |
-| Incomplete | Work | 2B. Bound transport errors and sends | Missing common error mapping and verified timeout handling. |
-| Incomplete | Test | 2C. Capture requests and nested errors | Missing loopback regressions. |
-| Incomplete | Gate | 2D. Verify behavior and costs | Missing error, timeout and connection reuse results. |
+| Complete | Scope | 2A. Enforce a single key policy | `S3Store::signed_url`, both addressing modes in `src/s3.rs` and README migration guidance. |
+| Complete | Work | 2B. Bound transport errors and sends | `transport_error` and ureq 3.5.2 global timeout in `src/s3.rs`. The pooled transport checks each socket write. |
+| Complete | Test | 2C. Capture requests and nested errors | `tests/s3_transport.rs` covers paths across methods, no I/O on rejection and sanitized diagnostics through WriteError. |
+| In Progress | Gate | 2D. Verify behavior and costs | Non-timed loopback cases passed. Pending the pooled upload check and connection cost comparison in Phase 5. |
 
 ## Phase 3 — Recover from oversized folds
 
