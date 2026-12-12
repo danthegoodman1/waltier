@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 
-use crate::cache::Cache;
+use crate::cache::{Cache, ReadBody};
 use crate::image::{ImageLimits, SnapshotRef, WalImage, check_limit, snapshot_lsn};
-use crate::store::{CondGet, CondPut, ObjectStore, Stored, unique_id};
+use crate::store::{CondGet, CondPut, ObjectStore, unique_id};
 use crate::{Entry, Lsn, MutationOutcome, ReconcileBatch, WalApp, WalError, WalStats, WriteError};
 
 /// Bound on re-reading the WAL when a concurrent compaction keeps replacing
@@ -226,7 +226,7 @@ fn fetch_snapshot(
     store: &dyn ObjectStore,
     key: &str,
     max_bytes: usize,
-) -> Result<Option<Vec<u8>>, WalError> {
+) -> Result<Option<ReadBody>, WalError> {
     if let Some(bytes) = cache.load_snapshot(key, max_bytes) {
         check_limit("snapshot bytes", bytes.len(), max_bytes)?;
         return Ok(Some(bytes));
@@ -235,7 +235,7 @@ fn fetch_snapshot(
         Some(s) => {
             check_limit("snapshot bytes", s.data.len(), max_bytes)?;
             cache.save_snapshot(key, &s.data);
-            Ok(Some(s.data))
+            Ok(Some(s.data.into()))
         }
         None => Ok(None),
     }
@@ -274,50 +274,49 @@ impl<A: WalApp> Core<A> {
                 &wal_key,
             ),
         };
-        // A cached image that no longer decodes is not offered as a cache
-        // entry at all, so the store copy is fetched instead.
-        let cached = cache
-            .load_wal(opts.max_image_bytes)
-            .filter(|(_, image)| WalImage::decode_for(image, opts.limits(), &opts.prefix).is_ok());
+        let mut cached = cache.load_wal(opts.max_image_bytes);
         let mut missing_snapshot = None;
         for _ in 0..MAX_RACES {
-            let stored =
-                match store.get_if_changed(&wal_key, cached.as_ref().map(|(e, _)| e.as_str()))? {
-                    CondGet::NotModified => {
-                        let (etag, data) = cached.clone().ok_or_else(|| {
-                            WalError::Store(
-                                crate::StoreError::new("unconditional GET returned NotModified")
-                                    .with_context(crate::StoreOperation::Get, &wal_key, None)
-                                    .not_applied(),
-                            )
-                        })?;
-                        Stored { data, etag }
+            // Offer the checkpoint once. A stale frame is released before
+            // decoding, and all retries fetch an authoritative body.
+            let validator = cached.as_ref().map(|(tag, _)| tag.as_str());
+            let response = store.get_if_changed(&wal_key, validator)?;
+            let (etag, data, hit) = match (response, cached.take()) {
+                (CondGet::NotModified, Some((etag, data))) => (etag, data, true),
+                (CondGet::NotModified, None) => {
+                    return Err(WalError::Store(
+                        crate::StoreError::new("unconditional GET returned NotModified")
+                            .with_context(crate::StoreOperation::Get, &wal_key, None)
+                            .not_applied(),
+                    ));
+                }
+                (CondGet::Changed(s), _) => (s.etag, s.data.into(), false),
+                (CondGet::Missing, _) if create_if_missing => {
+                    let data = WalImage::empty().encode(opts.limits())?;
+                    match store.put_if_match(&wal_key, None, &data)? {
+                        CondPut::Ok { etag } => (etag, data.into(), false),
+                        CondPut::PreconditionFailed => continue,
                     }
-                    CondGet::Changed(s) => s,
-                    CondGet::Missing if create_if_missing => {
-                        let data = WalImage::empty().encode(opts.limits())?;
-                        match store.put_if_match(&wal_key, None, &data)? {
-                            CondPut::Ok { etag } => Stored { data, etag },
-                            // Lost the creation race; re-read whoever won.
-                            CondPut::PreconditionFailed => continue,
-                        }
-                    }
-                    CondGet::Missing => {
-                        let state = app.init();
-                        return Ok(Self {
-                            app,
-                            store,
-                            opts,
-                            cache,
-                            state,
-                            image: WalImage::empty(),
-                            etag: None,
-                            image_len: 0,
-                            cache_dirty: false,
-                        });
-                    }
-                };
-            let image = WalImage::decode_for(&stored.data, opts.limits(), &opts.prefix)?;
+                }
+                (CondGet::Missing, _) => {
+                    let state = app.init();
+                    return Ok(Self {
+                        app,
+                        store,
+                        opts,
+                        cache,
+                        state,
+                        image: WalImage::empty(),
+                        etag: None,
+                        image_len: 0,
+                        cache_dirty: false,
+                    });
+                }
+            };
+            let image = match WalImage::decode_for(&data, opts.limits(), &opts.prefix) {
+                Err(_) if hit => continue,
+                result => result?,
+            };
             let mut state = match &image.snapshot {
                 None => app.init(),
                 Some(sr) => {
@@ -325,7 +324,7 @@ impl<A: WalApp> Core<A> {
                     {
                         Some(bytes) => app.restore(&bytes)?,
                         None => {
-                            record_missing_snapshot(&mut missing_snapshot, &stored.etag, sr.key())?;
+                            record_missing_snapshot(&mut missing_snapshot, &etag, sr.key())?;
                             continue;
                         }
                     }
@@ -345,7 +344,7 @@ impl<A: WalApp> Core<A> {
                 image_len: 0,
                 cache_dirty: false,
             };
-            core.record_image_put(stored.etag, &stored.data);
+            core.record_image(etag, &data, hit);
             return Ok(core);
         }
         Err(WalError::Contention {
@@ -355,11 +354,12 @@ impl<A: WalApp> Core<A> {
     }
 
     /// The one place an accepted image version is recorded: cache, etag, size.
-    fn record_image_put(&mut self, etag: String, data: &[u8]) {
-        if self.opts.cache_policy == CachePolicy::EveryCommit {
+    fn record_image(&mut self, etag: String, data: &[u8], cached: bool) {
+        if !cached && self.opts.cache_policy == CachePolicy::EveryCommit {
             self.cache.save_wal(&etag, data);
         }
-        self.cache_dirty = self.opts.cache_policy == CachePolicy::OnFlush && self.cache.enabled();
+        self.cache_dirty =
+            !cached && self.opts.cache_policy == CachePolicy::OnFlush && self.cache.enabled();
         self.image_len = data.len() as u64;
         self.etag = Some(etag);
     }
@@ -437,7 +437,7 @@ impl<A: WalApp> Core<A> {
                 .clone()
                 .filter(|old| remote.snapshot.as_ref().is_none_or(|new| new != old));
             self.image = remote;
-            self.record_image_put(stored.etag, &stored.data);
+            self.record_image(stored.etag, &stored.data, false);
             return Ok(Refreshed {
                 changed: true,
                 superseded,
@@ -815,7 +815,7 @@ impl<A: WalApp> WalTier<A> {
                 source: WalError::Store(source),
             })? {
             CondPut::Ok { etag } => {
-                self.core.record_image_put(etag, &data);
+                self.core.record_image(etag, &data, false);
                 self.install_pending_fold();
                 Ok(true)
             }
@@ -1107,6 +1107,32 @@ impl<A: WalApp> Replica<A> {
 mod publication_tests {
     use super::*;
     use crate::MemoryStore;
+
+    #[cfg(feature = "sim")]
+    #[test]
+    fn undecodable_cache_hit_retries_once_without_a_validator() {
+        use crate::sim::SimStore;
+        struct Empty;
+        impl WalApp for Empty {
+            type State = ();
+            fn init(&self) {}
+            fn apply(&self, _: &mut (), _: Lsn, _: &[u8]) {
+                unreachable!()
+            }
+        }
+        let inner = Arc::new(MemoryStore::new());
+        let dir = tempfile::tempdir().unwrap();
+        let opts = Options::new(dir.path());
+        let wal = WalImage::empty().encode(opts.limits()).unwrap();
+        let tag = inner.put("wal", &wal).unwrap();
+        let cache = Cache::new(dir.path(), inner.cache_namespace().as_deref(), "wal");
+        cache.save_wal(&tag, b"good checksum, invalid WTL1");
+        let store = Arc::new(SimStore::new(inner));
+        let replica = Replica::open(store.clone(), Empty, opts).unwrap();
+        assert_eq!(replica.tip(), None);
+        assert_eq!((store.stats().not_modified, store.stats().gets), (1, 1));
+        assert_eq!(&*cache.load_wal(128).unwrap().1, wal);
+    }
 
     #[test]
     fn snapshot_collision_retries_without_overwriting_the_existing_object() {

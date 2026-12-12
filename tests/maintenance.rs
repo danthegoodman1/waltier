@@ -399,3 +399,52 @@ fn cache_only_replaces_owned_slots() {
         }
     }
 }
+
+#[test]
+fn verified_cache_hits_stay_clean_and_damage_or_eviction_falls_back_to_store() {
+    for policy in [CachePolicy::EveryCommit, CachePolicy::OnFlush] {
+        let store = Arc::new(Store::new());
+        let dir = TempDir::new().unwrap();
+        let opts = || Options {
+            cache_policy: policy,
+            ..Options::new(dir.path())
+        };
+        let mut wal = WalTier::open(store.clone(), History, opts()).unwrap();
+        wal.write(b"a").unwrap();
+        ready(&mut wal);
+        wal.write(b"b").unwrap();
+        wal.close().unwrap();
+
+        let root = dir.path().join(".waltier-cache-v1");
+        let path = root.join("wal.cache");
+        let snap = root.join("snapshot.cache");
+        #[cfg(unix)]
+        let original = std::fs::File::open(&path).unwrap();
+        let mut warm = Replica::open(store.clone(), History, opts()).unwrap();
+        assert_eq!(warm.state(), b"ab");
+        warm.checkpoint_cache();
+        assert_eq!(store.cache_hits.load(Ordering::SeqCst), 1);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            assert_eq!(
+                original.metadata().unwrap().ino(),
+                path.metadata().unwrap().ino()
+            );
+        }
+        for evict in [false, true] {
+            for file in [&path, &snap] {
+                if evict {
+                    std::fs::remove_file(file).unwrap();
+                } else {
+                    std::fs::write(file, b"damaged").unwrap();
+                }
+            }
+            let mut reader = Replica::open(store.clone(), History, opts()).unwrap();
+            assert_eq!(reader.state(), b"ab");
+            reader.checkpoint_cache();
+            assert!(path.is_file() && snap.is_file());
+            assert_eq!(store.cache_hits.load(Ordering::SeqCst), 1);
+        }
+    }
+}

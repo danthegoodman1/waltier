@@ -108,30 +108,52 @@ fn checksum_parts(total: usize, parts: &[&[u8]]) -> u64 {
     h
 }
 
-/// The payload of a cache file, or `None` when the framing or the checksum
-/// disagrees with the bytes on disk.
-fn read_checked(path: &Path, max_payload: usize) -> Option<Vec<u8>> {
-    let limit = max_payload.checked_add(HEADER)?;
+/// Own the frame and borrow its body without copying or shifting payloads.
+/// A body received directly from the store starts at offset zero.
+pub(crate) struct ReadBody {
+    bytes: Vec<u8>,
+    start: usize,
+}
+
+impl From<Vec<u8>> for ReadBody {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self { bytes, start: 0 }
+    }
+}
+
+impl std::ops::Deref for ReadBody {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        &self.bytes[self.start..]
+    }
+}
+
+fn read_checked(path: &Path, max_payload: usize) -> Option<ReadBody> {
     let file = fs::File::open(path).ok()?;
-    if file.metadata().ok()?.len() > limit as u64 {
+    let size = usize::try_from(file.metadata().ok()?.len()).ok()?;
+    if size < HEADER || size - HEADER > max_payload {
         return None;
     }
-    // The file can change after metadata; bound the read itself too.
-    let mut data = Vec::new();
-    file.take(limit as u64 + 1).read_to_end(&mut data).ok()?;
-    if data.len() > limit {
+    // Read at most one byte past the observed length. Growth or truncation
+    // between metadata and EOF makes the entire frame a miss.
+    let cap = size.checked_add(1)?;
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(cap).ok()?;
+    file.take(cap as u64).read_to_end(&mut bytes).ok()?;
+    if bytes.len() != size || &bytes[..4] != MAGIC {
         return None;
     }
-    if data.len() < HEADER || &data[..4] != MAGIC {
-        return None;
-    }
-    let sum = u64::from_le_bytes(data[4..12].try_into().unwrap());
-    let len = u64::from_le_bytes(data[12..20].try_into().unwrap());
-    let payload = data.get(HEADER..)?;
+    let sum = u64::from_le_bytes(bytes[4..12].try_into().unwrap());
+    let len = u64::from_le_bytes(bytes[12..20].try_into().unwrap());
+    let payload = &bytes[HEADER..];
     if payload.len() as u64 != len || checksum(payload) != sum {
         return None;
     }
-    Some(payload.to_vec())
+    Some(ReadBody {
+        bytes,
+        start: HEADER,
+    })
 }
 
 /// Reserve two slots only in a directory we created. An incomplete setup
@@ -207,20 +229,20 @@ impl Cache {
     }
 
     /// The cached WAL image and the etag it was fetched under.
-    pub fn load_wal(&self, max_bytes: usize) -> Option<(String, Vec<u8>)> {
+    pub fn load_wal(&self, max_bytes: usize) -> Option<(String, ReadBody)> {
         self.identity.as_ref()?;
-        let data = self.load(
+        let mut data = self.load(
             &self.wal_path(),
             b"wal",
             max_bytes.checked_add(2 + u16::MAX as usize)?,
         )?;
         let n = u16::from_le_bytes([*data.first()?, *data.get(1)?]) as usize;
         let etag = String::from_utf8(data.get(2..2 + n)?.to_vec()).ok()?;
-        let image = &data[2 + n..];
-        if image.len() > max_bytes {
+        data.start += 2 + n;
+        if data.len() > max_bytes {
             return None;
         }
-        Some((etag, image.to_vec()))
+        Some((etag, data))
     }
 
     pub fn save_wal(&self, etag: &str, image: &[u8]) {
@@ -238,7 +260,7 @@ impl Cache {
         );
     }
 
-    pub fn load_snapshot(&self, key: &str, max_bytes: usize) -> Option<Vec<u8>> {
+    pub fn load_snapshot(&self, key: &str, max_bytes: usize) -> Option<ReadBody> {
         self.identity.as_ref()?;
         self.load(&self.snap_path(), key.as_bytes(), max_bytes)
     }
@@ -250,20 +272,22 @@ impl Cache {
         self.save(&self.snap_path(), key.as_bytes(), &[], data);
     }
 
-    fn load(&self, path: &Path, key: &[u8], max_data: usize) -> Option<Vec<u8>> {
+    fn load(&self, path: &Path, key: &[u8], max_data: usize) -> Option<ReadBody> {
         let identity = self.identity.as_ref()?;
         let max_payload = identity
             .len()
             .checked_add(8)?
             .checked_add(key.len())?
             .checked_add(max_data)?;
-        let data = read_checked(path, max_payload)?;
+        let mut data = read_checked(path, max_payload)?;
         let rest = data.strip_prefix(identity.as_slice())?;
         let key_len = u64::from_le_bytes(rest.get(..8)?.try_into().ok()?);
         if key_len != key.len() as u64 {
             return None;
         }
-        Some(rest.get(8..)?.strip_prefix(key)?.to_vec())
+        rest.get(8..)?.strip_prefix(key)?;
+        data.start += identity.len() + 8 + key.len();
+        Some(data)
     }
 
     fn save(&self, path: &Path, key: &[u8], fields: &[&[u8]], body: &[u8]) {
@@ -310,18 +334,18 @@ mod tests {
     #[test]
     fn wal_and_snapshot_roundtrip() {
         let (c, _d) = cache();
-        assert_eq!(c.load_wal(4096), None);
+        assert!(c.load_wal(4096).is_none());
         c.save_wal("\"etag-1\"", b"image bytes");
         assert_eq!(
-            c.load_wal(4096),
+            c.load_wal(4096).map(|(tag, data)| (tag, data.to_vec())),
             Some(("\"etag-1\"".to_string(), b"image bytes".to_vec()))
         );
 
-        assert_eq!(c.load_snapshot("snap/k", 4096), None);
+        assert!(c.load_snapshot("snap/k", 4096).is_none());
         c.save_snapshot("snap/k", b"snapshot bytes");
         assert_eq!(
-            c.load_snapshot("snap/k", 4096),
-            Some(b"snapshot bytes".to_vec())
+            c.load_snapshot("snap/k", 4096).as_deref(),
+            Some(b"snapshot bytes".as_slice())
         );
     }
 
@@ -332,7 +356,7 @@ mod tests {
         let (c, _dir) = cache();
         c.save_wal("\"etag-1\"", b"image bytes");
         c.save_snapshot("snap/k", b"snapshot bytes");
-        type Load<'a> = &'a dyn Fn() -> Option<Vec<u8>>;
+        type Load<'a> = &'a dyn Fn() -> Option<ReadBody>;
         let load: [(PathBuf, Load); 2] = [
             (c.wal_path(), &|| c.load_wal(4096).map(|(_, image)| image)),
             (c.snap_path(), &|| c.load_snapshot("snap/k", 4096)),
@@ -364,7 +388,7 @@ mod tests {
             ];
             for bytes in damaged {
                 fs::write(&path, &bytes).unwrap();
-                assert_eq!(load(), None, "{path:?} from {} bytes", bytes.len());
+                assert!(load().is_none(), "{path:?} from {} bytes", bytes.len());
             }
             fs::write(&path, &good).unwrap();
             assert!(load().is_some(), "{path:?} must survive being restored");
@@ -380,9 +404,12 @@ mod tests {
         for key in ["snap/a", "snap/b", "snap/c"] {
             c.save_snapshot(key, key.as_bytes());
         }
-        assert_eq!(c.load_snapshot("snap/a", 4096), None);
-        assert_eq!(c.load_snapshot("snap/b", 4096), None);
-        assert_eq!(c.load_snapshot("snap/c", 4096), Some(b"snap/c".to_vec()));
+        assert!(c.load_snapshot("snap/a", 4096).is_none());
+        assert!(c.load_snapshot("snap/b", 4096).is_none());
+        assert_eq!(
+            c.load_snapshot("snap/c", 4096).as_deref(),
+            Some(b"snap/c".as_slice())
+        );
         assert!(c.load_wal(4096).is_some(), "the image cache is untouched");
 
         assert_eq!(fs::read_dir(&c.dir).unwrap().count(), 3);
@@ -401,14 +428,14 @@ mod tests {
             (None, "a/wal"),
         ] {
             let b = Cache::new(dir.path(), namespace, wal_key);
-            assert_eq!(b.load_wal(4096), None);
-            assert_eq!(b.load_snapshot("snap/same", 4096), None);
+            assert!(b.load_wal(4096).is_none());
+            assert!(b.load_snapshot("snap/same", 4096).is_none());
         }
         // Even a deliberately misplaced, checksum-valid record must miss.
-        assert_eq!(a.load_snapshot("snap/different", 4096), None);
+        assert!(a.load_snapshot("snap/different", 4096).is_none());
         let unknown = Cache::new(dir.path(), None, "a/wal");
         unknown.save_wal("same-etag", b"wrong");
-        assert_eq!(a.load_wal(4096).unwrap().1, b"history-a");
+        assert_eq!(&*a.load_wal(4096).unwrap().1, b"history-a");
     }
 
     #[test]
@@ -425,10 +452,10 @@ mod tests {
                         c.save_wal("same-etag", &payload);
                         c.save_snapshot("same-snapshot-key", &payload);
                         if let Some((_, bytes)) = c.load_wal(payload.len()) {
-                            assert_eq!(bytes, payload);
+                            assert_eq!(&*bytes, payload);
                         }
                         if let Some(bytes) = c.load_snapshot("same-snapshot-key", payload.len()) {
-                            assert_eq!(bytes, payload);
+                            assert_eq!(&*bytes, payload);
                         }
                     }
                 });
@@ -540,7 +567,7 @@ mod tests {
         for length in 0..16 {
             let cache = Cache::new(dir.path(), Some(&"n".repeat(length)), "unaligned/wal");
             cache.save_wal(&"e".repeat(length), &bytes);
-            assert_eq!(cache.load_wal(bytes.len()).unwrap().1, bytes);
+            assert_eq!(&*cache.load_wal(bytes.len()).unwrap().1, bytes);
             let mut corrupted = fs::read(cache.wal_path()).unwrap();
             *corrupted.last_mut().unwrap() ^= 1;
             fs::write(cache.wal_path(), corrupted).unwrap();
@@ -581,7 +608,9 @@ mod tests {
             .concat();
             cache.save_wal(&etag, &body);
             assert_eq!(fs::read(cache.wal_path()).unwrap(), frame(&wal_payload));
-            assert_eq!(cache.load_wal(body_len), Some((etag, body.clone())));
+            let (tag, image) = cache.load_wal(body_len).unwrap();
+            assert_eq!(tag, etag);
+            assert_eq!(&*image, body);
 
             let snap_payload = [
                 identity.as_bytes(),
@@ -592,7 +621,10 @@ mod tests {
             .concat();
             cache.save_snapshot(&key, &body);
             assert_eq!(fs::read(cache.snap_path()).unwrap(), frame(&snap_payload));
-            assert_eq!(cache.load_snapshot(&key, body_len), Some(body));
+            assert_eq!(
+                cache.load_snapshot(&key, body_len).as_deref(),
+                Some(body.as_slice())
+            );
         }
     }
 
@@ -600,10 +632,10 @@ mod tests {
     fn byte_budgets_reject_oversized_cache_files_and_allow_exact_bodies() {
         let (c, _dir) = cache();
         c.save_wal("etag", b"four");
-        assert_eq!(c.load_wal(4).unwrap().1, b"four");
+        assert_eq!(&*c.load_wal(4).unwrap().1, b"four");
         assert!(c.load_wal(3).is_none());
         c.save_snapshot("s", b"four");
-        assert_eq!(c.load_snapshot("s", 4).unwrap(), b"four");
+        assert_eq!(&*c.load_snapshot("s", 4).unwrap(), b"four");
         assert!(c.load_snapshot("s", 3).is_none());
         // A large sparse file is rejected from its metadata, without reading
         // its body or allocating for its claimed size.
