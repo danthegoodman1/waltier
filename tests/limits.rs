@@ -286,11 +286,12 @@ fn max_snapshot_lsn_is_corrupt_in_both_build_profiles() {
     let store = Arc::new(MemoryStore::new());
     let mut data = b"WTL1\x01".to_vec();
     data.extend_from_slice(&u64::MAX.to_le_bytes());
-    data.extend_from_slice(&1u32.to_le_bytes());
-    data.extend_from_slice(b"s");
+    let key = format!("snap/{:020}-1-0", u64::MAX - 2);
+    data.extend_from_slice(&(key.len() as u32).to_le_bytes());
+    data.extend_from_slice(key.as_bytes());
     data.extend_from_slice(&0u32.to_le_bytes());
     store.put("wal", &data).unwrap();
-    store.put("s", b"previously-panicked").unwrap();
+    store.put(&key, b"previously-panicked").unwrap();
     let dir = TempDir::new().unwrap();
     assert!(matches!(
         WalTier::open(store, History::plain(), Options::new(dir.path())),
@@ -334,13 +335,14 @@ fn final_lsn_rejects_append_before_cas_and_still_compacts() {
     let store = Arc::new(CountingStore::default());
     let mut data = b"WTL1\x01".to_vec();
     data.extend_from_slice(&(u64::MAX - 2).to_le_bytes());
-    data.extend_from_slice(&1u32.to_le_bytes());
-    data.extend_from_slice(b"s");
+    let key = format!("snap/{:020}-1-0", u64::MAX - 2);
+    data.extend_from_slice(&(key.len() as u32).to_le_bytes());
+    data.extend_from_slice(key.as_bytes());
     data.extend_from_slice(&1u32.to_le_bytes());
     data.extend_from_slice(&1u32.to_le_bytes());
     data.push(b'b');
     store.inner.put("wal", &data).unwrap();
-    store.inner.put("s", b"a").unwrap();
+    store.inner.put(&key, b"a").unwrap();
     let dir = TempDir::new().unwrap();
     let mut wal = WalTier::open(store.clone(), History::plain(), Options::new(dir.path())).unwrap();
     assert_eq!(wal.tip(), Some(u64::MAX - 1));

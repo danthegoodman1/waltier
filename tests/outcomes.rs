@@ -463,7 +463,7 @@ impl ObjectStore for MissingSnapshots {
         }
         let call = self.calls.fetch_add(1, Ordering::SeqCst);
         let version = if self.changing { call } else { 0 };
-        let key = format!("snap/{version}");
+        let key = format!("snap/{version:020}-1-0");
         let mut data = b"WTL1\x01".to_vec();
         data.extend_from_slice(&(version as u64).to_le_bytes());
         data.extend_from_slice(&(key.len() as u32).to_le_bytes());

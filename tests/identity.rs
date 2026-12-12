@@ -62,9 +62,10 @@ fn reused_cache_with_equal_etags_cannot_replace_another_stores_history() {
             if with_snapshot {
                 // Reserved-looking identical keys deliberately maximize cache overlap.
                 for (store, prefix, data) in [(&a, prefixes.0, b"A"), (&b, prefixes.1, b"B")] {
-                    store.put("snap/same", data).unwrap();
+                    let key = format!("{prefix}snap/{:020}-ab-0", 0);
+                    store.put(&key, data).unwrap();
                     store
-                        .put(&format!("{prefix}wal"), &snapshot_image("snap/same"))
+                        .put(&format!("{prefix}wal"), &snapshot_image(&key))
                         .unwrap();
                 }
             } else {
@@ -158,11 +159,11 @@ fn offline_sweep_after_draining_and_dropping_all_writers_preserves_recovery() {
     let live = snapshot_key(store.as_ref());
     assert_ne!(abandoned, live);
     // Fresh authoritative WAL read above occurs only after all writers are gone.
-    for key in store
-        .keys()
-        .into_iter()
-        .filter(|key| key.starts_with("snap/") && key != &live)
-    {
+    let opts = Options::default();
+    let eligible = opts
+        .offline_sweep_filter(&store.get("wal").unwrap().unwrap().data)
+        .unwrap();
+    for key in store.keys().into_iter().filter(|key| eligible(key)) {
         store.delete(&key).unwrap();
     }
     assert!(store.get(&abandoned).unwrap().is_none());
@@ -283,4 +284,86 @@ fn reader_retries_when_superseded_snapshot_disappears_after_wal_get() {
     );
     resume_tx.send(()).unwrap();
     assert_eq!(reader.join().unwrap(), b"AB");
+}
+
+#[test]
+fn snapshot_ownership_checked_before_fetch_or_incremental_refresh() {
+    let store = Arc::new(MemoryStore::new());
+    let opts = |p: &str| Options {
+        prefix: p.into(),
+        ..Options::default()
+    };
+    let mut a = WalTier::open(store.clone(), History, opts("a/")).unwrap();
+    a.write(b"A").unwrap();
+    assert!(a.compact_now());
+    a.close().unwrap();
+    let mut b = WalTier::open(store.clone(), History, opts("b/")).unwrap();
+    b.write(b"B").unwrap();
+    let mut r = Replica::open(store.clone(), History, opts("b/")).unwrap();
+    let copied = store.get("a/wal").unwrap().unwrap().data;
+    for image in [
+        copied,
+        snapshot_image("b/snap/00000000000000000001-1-0"),
+        snapshot_image("b/snap/garbage"),
+    ] {
+        store.put("b/wal", &image).unwrap();
+        assert!(matches!(
+            WalTier::open(store.clone(), History, opts("b/")),
+            Err(WalError::Corrupt(_))
+        ));
+        assert!(matches!(b.refresh(), Err(WalError::Corrupt(_))));
+        assert!(matches!(r.refresh(), Err(WalError::Corrupt(_))));
+        assert!(opts("b/").offline_sweep_filter(&image).is_err());
+        assert_eq!(b.state(), b"B");
+        assert_eq!(r.state(), b"B");
+        assert_eq!(b.garbage_status().pending, 0);
+    }
+    b.close().unwrap();
+    assert_eq!(
+        Replica::open(store, History, opts("a/")).unwrap().state(),
+        b"A"
+    );
+}
+
+#[test]
+fn offline_filter_skips_nested_logs_unknown_names_and_live_snapshots() {
+    let store = Arc::new(MemoryStore::new());
+    let opts = |p: &str| Options {
+        prefix: p.into(),
+        ..Options::default()
+    };
+    for prefix in ["a/", "a/snap/b/"] {
+        let mut w = WalTier::open(store.clone(), History, opts(prefix)).unwrap();
+        w.write(prefix.as_bytes()).unwrap();
+        assert!(w.compact_now());
+        w.close().unwrap();
+    }
+    let outer = opts("a/");
+    let eligible = outer
+        .offline_sweep_filter(&store.get("a/wal").unwrap().unwrap().data)
+        .unwrap();
+    let old = "a/snap/00000000000000000000-abc-0";
+    let current = "a/snap/00000000000000000001-0123456789abcdef0123456789abcdef";
+    for k in [
+        old,
+        current,
+        "a/snap/notes",
+        "a/snap/00000000000000000000-xyz-0",
+        "a/snap/00000000000000000000-0-0/other",
+    ] {
+        store.put(k, b"extra").unwrap();
+    }
+    let targets: Vec<_> = store.keys().into_iter().filter(|k| eligible(k)).collect();
+    assert_eq!(targets, [old, current]);
+    for key in targets {
+        store.delete(&key).unwrap();
+    }
+    for prefix in ["a/", "a/snap/b/"] {
+        assert_eq!(
+            Replica::open(store.clone(), History, opts(prefix))
+                .unwrap()
+                .state(),
+            prefix.as_bytes()
+        );
+    }
 }

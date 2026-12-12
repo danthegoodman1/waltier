@@ -46,8 +46,48 @@ fn check_lsn(snapshot: Option<&SnapshotRef>, count: usize) -> Option<Lsn> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SnapshotRef {
-    pub key: String,
+    key: String,
     pub lsn: Lsn,
+}
+
+/// Recognize only the direct children emitted by WalTier. Old releases
+/// used unpadded hexadecimal time and counter fields instead of a random ID.
+pub(crate) fn snapshot_lsn(prefix: &str, key: &str) -> Option<Lsn> {
+    let (lsn, id) = key
+        .strip_prefix(prefix)?
+        .strip_prefix("snap/")?
+        .split_once('-')?;
+    if lsn.len() != 20 || !lsn.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let hex = |s: &str| {
+        s.bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+    };
+    let legacy = |s: &str, max| {
+        !s.is_empty() && s.len() <= max && (s == "0" || !s.starts_with('0')) && hex(s)
+    };
+    let valid = match id.split_once('-') {
+        Some((time, counter)) => legacy(time, 32) && legacy(counter, 16),
+        None => id.len() == 32 && hex(id),
+    };
+    let n = lsn.parse().ok()?;
+    (valid && n != Lsn::MAX).then_some(n)
+}
+
+impl SnapshotRef {
+    pub fn key(&self) -> &str {
+        &self.key
+    }
+
+    pub fn checked(prefix: &str, key: String, lsn: Lsn) -> Result<Self, WalError> {
+        if snapshot_lsn(prefix, &key) != Some(lsn) {
+            return Err(WalError::Corrupt(
+                "invalid snapshot key for WAL prefix or LSN".into(),
+            ));
+        }
+        Ok(Self { key, lsn })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -160,7 +200,15 @@ impl WalImage {
         Ok(out)
     }
 
-    pub fn decode(data: &[u8], limits: ImageLimits) -> Result<Self, WalError> {
+    pub fn decode_for(data: &[u8], limits: ImageLimits, prefix: &str) -> Result<Self, WalError> {
+        let mut image = Self::decode(data, limits)?;
+        if let Some(sr) = image.snapshot.take() {
+            image.snapshot = Some(SnapshotRef::checked(prefix, sr.key, sr.lsn)?);
+        }
+        Ok(image)
+    }
+
+    fn decode(data: &[u8], limits: ImageLimits) -> Result<Self, WalError> {
         check_limit("WAL image bytes", data.len(), limits.bytes)?;
         let mut r = Reader { data, pos: 0 };
         if r.take(4)? != MAGIC {

@@ -136,13 +136,10 @@ fn snap_keys(store: &MemoryStore) -> Vec<String> {
 
 /// Cached snapshot files in a cache directory.
 fn cached_snapshots(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
-    let mut paths: Vec<_> = std::fs::read_dir(dir)
+    let mut paths: Vec<_> = std::fs::read_dir(dir.join(".waltier-cache-v1"))
         .unwrap()
         .map(|e| e.unwrap().path())
-        .filter(|p| {
-            p.file_name()
-                .is_some_and(|n| n.to_string_lossy().starts_with("snap-"))
-        })
+        .filter(|p| p.file_name().is_some_and(|n| n == "snapshot.cache"))
         .collect();
     paths.sort();
     paths
@@ -620,7 +617,7 @@ fn corrupt_cache_is_ignored_on_open() {
     let expected = w.state().clone();
     drop(w);
 
-    let path = dir.path().join("wal.cache");
+    let path = dir.path().join(".waltier-cache-v1/wal.cache");
     let good = std::fs::read(&path).unwrap();
     let damaged = [
         b"\x02zzgarbage".to_vec(),
@@ -718,10 +715,9 @@ fn replica_cache_does_not_grow_across_folds() {
 }
 
 /// Folds that land while an instance is down leave its cache pointing at a
-/// snapshot nobody references. Reopening must sweep them, or a cache dir that
-/// outlives many restarts holds a file per fold.
+/// snapshot nobody references. Reopening replaces the same slot.
 #[test]
-fn reopen_sweeps_snapshots_cached_by_an_earlier_process() {
+fn reopen_replaces_the_snapshot_cached_by_an_earlier_process() {
     let store = Arc::new(MemoryStore::new());
     let (mut a, da) = writer(&store, Kv::new());
     a.write(b"set a 1".to_vec()).unwrap();

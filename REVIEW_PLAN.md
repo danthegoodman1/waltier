@@ -1,0 +1,111 @@
+# WalTier reliability and performance plan
+
+## Overarching goal
+
+Preserve recoverable, ordered metadata logs under contention, cache reuse and bounded resources. Keep the single conditional WAL PUT as the commit point and share writer/replica replay. The starting revision is `c642a4f`. This document combines the two December reviews. State-dependent writes precede the performance comparison so the last measurement covers the whole stack.
+
+## Implementation principles
+
+- Preserve WTL1 compatibility, atomic batches, contiguous LSNs and ETag fencing. Replay must agree with cold recovery.
+- Keep cache failures disposable and maintenance off the acknowledgement path. Delete only proven obsolete objects.
+- Never automatically resubmit an uncertain mutation. Keep the final candidate and its outcome visible to callers.
+
+## Testing strategy
+
+Use deterministic channel schedules, a recording object store and the independent history model. Run the feature matrix, expanded simulations, release checks, example tests, formatting, Clippy and Rust 1.89. Use loopback HTTP for ordinary transport coverage. Real S3 conformance requires the separate opt-in service test.
+
+## Phase 1 — Own cache slots and snapshot targets
+
+**Goal** Protect unrelated files and other logs from cache publication and snapshot deletion.
+
+**Scope** Reserve two private slots. Check the full snapshot identity on open, refresh and collection, including legacy names. Restrict offline sweeps to direct children after backend quiescence.
+
+**Completion gate** User files survive opening an empty replica and both logs recover after sweeping nested prefixes. A misplaced WAL cannot send a foreign key into cleanup.
+
+**Testing plan** Exercise sentinels, cache sharing, corrupted references, repeated folds and nested logs under both cache policies.
+
+### Status ledger
+
+| Status | Type | Item | Evidence / Gap |
+| --- | --- | --- | --- |
+| Complete | Scope | 1A. Replace directory sweeps with private slots | `src/cache.rs` and `cache_only_replaces_owned_slots` in `tests/maintenance.rs`. |
+| Complete | Work | 1B. Type and validate references | `src/image.rs` checks prefix, LSN and legacy/current suffixes. `src/wal.rs` queues only SnapshotRef values. |
+| Complete | Doc | 1C. Document offline selection and migration | `Options::offline_sweep_filter` and README failure semantics. |
+| Complete | Test | 1D. Verify ownership and compatibility | `tests/identity.rs` covers copied images and old names. `tests/waltier.rs` covers repeated folds. |
+| Complete | Gate | 1E. Confirm isolation | `offline_filter_skips_nested_logs_unknown_names_and_live_snapshots` checks exact targets and cold state. Simulation-only suite passed 107 tests. |
+
+## Phase 2 — Preserve S3 identity, diagnostics and timeouts
+
+**Goal** Prevent URL normalization from changing targets and keep stalled requests bounded on reused sockets.
+
+**Scope** Reject unsupported keys before signing, exclude signed queries from diagnostics and enforce finite upload timeouts.
+
+**Completion gate** Invalid keys produce no requests. Uncertain sends return once before peer closure. No signed URL appears in application errors.
+
+**Testing plan** Exercise both addressing modes, synthetic transport failures, reused sockets, timeouts and conditional status handling. Measure connection costs.
+
+### Status ledger
+
+| Status | Type | Item | Evidence / Gap |
+| --- | --- | --- | --- |
+| Incomplete | Scope | 2A. Enforce a single key policy | Missing checked construction and migration notes. |
+| Incomplete | Work | 2B. Bound transport errors and sends | Missing common error mapping and verified timeout handling. |
+| Incomplete | Test | 2C. Capture requests and nested errors | Missing loopback regressions. |
+| Incomplete | Gate | 2D. Verify behavior and costs | Missing error, timeout and connection reuse results. |
+
+## Phase 3 — Recover from oversized folds
+
+**Goal** Allow a writer to rebuild an unusable fold on the same handle.
+
+**Scope** Share checked sizing with the encoder, detect impossible references before upload and classify fold and batch limits separately. Preserve possible late installations.
+
+**Completion gate** After compactor lag or competing appends, a fresh fold can install and the next LSN remains contiguous. No possible live snapshot is deleted.
+
+**Testing plan** Cover exact and over-budget images, a held compactor, a 1 MiB contention case and a delayed installation in debug and release.
+
+### Status ledger
+
+| Status | Type | Item | Evidence / Gap |
+| --- | --- | --- | --- |
+| Incomplete | Scope | 3A. Share checked sizing | Missing size checks without allocation. |
+| Incomplete | Work | 3B. Allow replacement | Missing explicit failure and safe candidate disposition. |
+| Incomplete | Test | 3C. Cover lag and uncertainty | Missing boundary and race tests. |
+| Incomplete | Gate | 3D. Recover in place | Missing cold replay, object and LSN assertions. |
+
+## Phase 4 — Bind decisions to observed history
+
+**Goal** Detect contradictory histories and help callers retry application intent after contention.
+
+**Scope** Validate visible history before refresh mutates state. Preserve raw byte writes and add a deterministic preparation path sharing the retry loop. Document ownership of retries and unknown outcomes.
+
+**Completion gate** A rejected image leaves state intact. Two allocators produce consecutive IDs through internal conflicts and caller retries. Unknown results stop immediately.
+
+**Testing plan** Cover rollbacks, changed overlap, legitimate folds and snapshot jumps, exhausted budgets and lost responses. Check invocation counts, ranges and cold history.
+
+### Status ledger
+
+| Status | Type | Item | Evidence / Gap |
+| --- | --- | --- | --- |
+| Incomplete | Scope | 4A. Reject invalid transitions | Missing checks in refresh. |
+| Incomplete | Work | 4B. Prepare each attempt from intent | Missing API, allocation helper and retry guidance. |
+| Incomplete | Test | 4C. Cover transitions and decisions | Missing two-writer tests and example. |
+| Incomplete | Gate | 4D. Confirm history and attempts | Missing unchanged-handle, final range and CAS evidence. |
+
+## Phase 5 — Bound recovery work and retained memory
+
+**Goal** Make recovery cost proportional to the selected body and retained data.
+
+**Scope** Read one bounded cache frame, decode once on a hit, avoid checkpoint replacement and unchanged MemoryStore clones, and trim excessive accepted entry capacity.
+
+**Completion gate** Warm peak stays within 1 MiB of cold cache fill on 16 MiB fixtures. Require no hit rewrite or full-body poll allocation, under 1 MiB retained for 1,024 single-byte entries with 64 KiB capacities, and at least 30k entries/s below 5 ms p99 at 1 ms simulated RTT for batches of 64 × 64 bytes.
+
+**Testing plan** Compare interleaved release runs with the initial revision. Include small controls, stale, corrupt and evicted caches, socket reuse, a capacity ablation, zero-RTT tail latency and the complete test matrix.
+
+### Status ledger
+
+| Status | Type | Item | Evidence / Gap |
+| --- | --- | --- | --- |
+| Incomplete | Scope | 5A. Read and adopt once | Missing single-buffer reads and clean checkpoint tracking. |
+| Incomplete | Work | 5B. Bound retained capacity and poll costs | Missing normalization and conditional read override. |
+| Incomplete | Test | 5C. Add repeatable measurements | Missing allocator, cache and poll fixtures. |
+| Incomplete | Gate | 5D. Measure the stack | Missing paired results and release checks. |

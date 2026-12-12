@@ -134,6 +134,35 @@ fn read_checked(path: &Path, max_payload: usize) -> Option<Vec<u8>> {
     Some(payload.to_vec())
 }
 
+/// Reserve two slots only in a directory we created. An incomplete setup
+/// (including a competing creator still writing the marker) is a cache miss.
+fn owned_directory(root: &Path) -> Option<PathBuf> {
+    const OWNER: &[u8] = b"WalTier cache v1\n";
+    if root.as_os_str().is_empty() {
+        return None;
+    }
+    fs::create_dir_all(root).ok()?;
+    let dir = fs::canonicalize(root).ok()?.join(".waltier-cache-v1");
+    let marker = dir.join("owner");
+    match fs::create_dir(&dir) {
+        Ok(()) => fs::File::create_new(&marker).ok()?.write_all(OWNER).ok()?,
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            if !fs::symlink_metadata(&dir).ok()?.is_dir() {
+                return None;
+            }
+            let meta = fs::symlink_metadata(&marker).ok()?;
+            if !meta.is_file()
+                || meta.len() != OWNER.len() as u64
+                || fs::read(marker).ok()? != OWNER
+            {
+                return None;
+            }
+        }
+        Err(_) => return None,
+    }
+    Some(dir)
+}
+
 #[derive(Clone)]
 pub(crate) struct Cache {
     dir: PathBuf,
@@ -154,11 +183,11 @@ impl Cache {
         let Some(ns) = namespace else {
             return Self::disabled();
         };
-        if fs::create_dir_all(dir).is_err() {
+        let Some(dir) = owned_directory(dir) else {
             return Self::disabled();
-        }
+        };
         Self {
-            dir: dir.to_path_buf(),
+            dir,
             identity: Some(format!("{}:{ns}{}:{wal_key}", ns.len(), wal_key.len()).into_bytes()),
         }
     }
@@ -171,11 +200,10 @@ impl Cache {
         self.dir.join("wal.cache")
     }
 
-    fn snap_path(&self, key: &str) -> PathBuf {
-        // Filenames are only lookup hints; full identity is checked in the record.
-        // A bounded name handles arbitrarily long object keys without ENAMETOOLONG.
-        self.dir
-            .join(format!("snap-{:016x}", checksum(key.as_bytes())))
+    // One replaceable slot. The frame, not the filename, identifies the
+    // snapshot. An overlapping upload can evict a hit but never change replay.
+    fn snap_path(&self) -> PathBuf {
+        self.dir.join("snapshot.cache")
     }
 
     /// The cached WAL image and the etag it was fetched under.
@@ -212,14 +240,14 @@ impl Cache {
 
     pub fn load_snapshot(&self, key: &str, max_bytes: usize) -> Option<Vec<u8>> {
         self.identity.as_ref()?;
-        self.load(&self.snap_path(key), key.as_bytes(), max_bytes)
+        self.load(&self.snap_path(), key.as_bytes(), max_bytes)
     }
 
     pub fn save_snapshot(&self, key: &str, data: &[u8]) {
         if self.identity.is_none() {
             return;
         }
-        self.save(&self.snap_path(key), key.as_bytes(), &[], data);
+        self.save(&self.snap_path(), key.as_bytes(), &[], data);
     }
 
     fn load(&self, path: &Path, key: &[u8], max_data: usize) -> Option<Vec<u8>> {
@@ -268,35 +296,6 @@ impl Cache {
         prefix[12..HEADER].copy_from_slice(&(payload_len as u64).to_le_bytes());
         let _ = write_atomic(path, &[&prefix, body]);
     }
-
-    pub fn remove_snapshot(&self, key: &str) {
-        if self.identity.is_none() {
-            return;
-        }
-        let _ = fs::remove_file(self.snap_path(key));
-    }
-
-    /// Drop every cached snapshot but `keep`. Run on open, so a directory a
-    /// previous process left behind does not hold a file per fold forever.
-    pub fn retain_snapshot(&self, keep: Option<&str>) {
-        if self.identity.is_none() {
-            return;
-        }
-        let keep = keep.map(|k| self.snap_path(k));
-        let Ok(entries) = fs::read_dir(&self.dir) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let stale = path
-                .file_name()
-                .is_some_and(|n| n.to_string_lossy().starts_with("snap-"))
-                && Some(&path) != keep.as_ref();
-            if stale {
-                let _ = fs::remove_file(&path);
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -324,8 +323,6 @@ mod tests {
             c.load_snapshot("snap/k", 4096),
             Some(b"snapshot bytes".to_vec())
         );
-        c.remove_snapshot("snap/k");
-        assert_eq!(c.load_snapshot("snap/k", 4096), None);
     }
 
     /// Every way a file can be damaged must read back as a miss, never as
@@ -338,7 +335,7 @@ mod tests {
         type Load<'a> = &'a dyn Fn() -> Option<Vec<u8>>;
         let load: [(PathBuf, Load); 2] = [
             (c.wal_path(), &|| c.load_wal(4096).map(|(_, image)| image)),
-            (c.snap_path("snap/k"), &|| c.load_snapshot("snap/k", 4096)),
+            (c.snap_path(), &|| c.load_snapshot("snap/k", 4096)),
         ];
 
         for (path, load) in load {
@@ -377,20 +374,18 @@ mod tests {
     }
 
     #[test]
-    fn retain_snapshot_sweeps_the_rest() {
+    fn snapshot_slot_replaces_only_the_cached_snapshot() {
         let (c, _d) = cache();
         c.save_wal("\"etag\"", b"image");
         for key in ["snap/a", "snap/b", "snap/c"] {
             c.save_snapshot(key, key.as_bytes());
         }
-        c.retain_snapshot(Some("snap/b"));
         assert_eq!(c.load_snapshot("snap/a", 4096), None);
-        assert_eq!(c.load_snapshot("snap/b", 4096), Some(b"snap/b".to_vec()));
-        assert_eq!(c.load_snapshot("snap/c", 4096), None);
+        assert_eq!(c.load_snapshot("snap/b", 4096), None);
+        assert_eq!(c.load_snapshot("snap/c", 4096), Some(b"snap/c".to_vec()));
         assert!(c.load_wal(4096).is_some(), "the image cache is untouched");
 
-        c.retain_snapshot(None);
-        assert_eq!(c.load_snapshot("snap/b", 4096), None);
+        assert_eq!(fs::read_dir(&c.dir).unwrap().count(), 3);
         assert!(c.load_wal(4096).is_some());
     }
 
@@ -410,7 +405,6 @@ mod tests {
             assert_eq!(b.load_snapshot("snap/same", 4096), None);
         }
         // Even a deliberately misplaced, checksum-valid record must miss.
-        fs::copy(a.snap_path("snap/same"), a.snap_path("snap/different")).unwrap();
         assert_eq!(a.load_snapshot("snap/different", 4096), None);
         let unknown = Cache::new(dir.path(), None, "a/wal");
         unknown.save_wal("same-etag", b"wrong");
@@ -441,7 +435,7 @@ mod tests {
             }
         });
         assert!(
-            fs::read_dir(dir.path())
+            fs::read_dir(dir.path().join(".waltier-cache-v1"))
                 .unwrap()
                 .all(|e| { !e.unwrap().file_name().to_string_lossy().ends_with(".tmp") })
         );
@@ -597,10 +591,7 @@ mod tests {
             ]
             .concat();
             cache.save_snapshot(&key, &body);
-            assert_eq!(
-                fs::read(cache.snap_path(&key)).unwrap(),
-                frame(&snap_payload)
-            );
+            assert_eq!(fs::read(cache.snap_path()).unwrap(), frame(&snap_payload));
             assert_eq!(cache.load_snapshot(&key, body_len), Some(body));
         }
     }
@@ -616,7 +607,7 @@ mod tests {
         assert!(c.load_snapshot("s", 3).is_none());
         // A large sparse file is rejected from its metadata, without reading
         // its body or allocating for its claimed size.
-        fs::File::create(c.snap_path("s"))
+        fs::File::create(c.snap_path())
             .unwrap()
             .set_len(1 << 30)
             .unwrap();

@@ -273,7 +273,7 @@ fn every_commit_and_on_flush_validate_fresh_and_stale_checkpoints() {
         opts.cache_policy = policy;
         let mut wal = WalTier::open(store.clone(), History, opts).unwrap();
         wal.write(b"a").unwrap();
-        let path = dir.path().join("wal.cache");
+        let path = dir.path().join(".waltier-cache-v1/wal.cache");
         assert_eq!(path.exists(), policy == CachePolicy::EveryCommit);
         wal.flush().unwrap();
         let checkpoint = std::fs::read(&path).unwrap();
@@ -315,14 +315,16 @@ fn on_flush_close_checkpoints_latest_image_and_ready_snapshot_is_already_cached(
     let mut wal = WalTier::open(store.clone(), History, opts).unwrap();
     wal.write(b"a").unwrap();
     ready(&mut wal);
-    assert!(!dir.path().join("wal.cache").exists());
+    assert!(!dir.path().join(".waltier-cache-v1/wal.cache").exists());
     assert_eq!(
-        std::fs::read_dir(dir.path()).unwrap().count(),
-        1,
+        std::fs::read_dir(dir.path().join(".waltier-cache-v1"))
+            .unwrap()
+            .count(),
+        2,
         "snapshot cached before Ready"
     );
     wal.write(b"b").unwrap();
-    assert!(!dir.path().join("wal.cache").exists());
+    assert!(!dir.path().join(".waltier-cache-v1/wal.cache").exists());
     wal.close().unwrap();
     let reader = Replica::open(store.clone(), History, Options::new(dir.path())).unwrap();
     assert_eq!(reader.state(), b"ab");
@@ -344,9 +346,56 @@ fn repeatedly_superseded_folds_do_not_accumulate_local_snapshot_cache_files() {
         a.flush().unwrap();
         assert_eq!(b.flush().unwrap().compaction, CompactionStatus::Superseded);
         assert!(
-            std::fs::read_dir(b_dir.path()).unwrap().count() <= 2,
-            "only WAL and at most current snapshot remain cached"
+            std::fs::read_dir(b_dir.path().join(".waltier-cache-v1"))
+                .unwrap()
+                .count()
+                <= 3,
+            "marker, WAL and at most one snapshot remain"
         );
     }
     cold(&store, b"aaaaaaaa");
+}
+
+#[test]
+fn cache_only_replaces_owned_slots() {
+    for policy in [CachePolicy::EveryCommit, CachePolicy::OnFlush] {
+        for unowned in [false, true] {
+            let root = TempDir::new().unwrap();
+            let dir = root.path().join(".waltier-cache-v1");
+            let mut sentinels = vec![
+                root.path().join("snap-notes.txt"),
+                root.path().join("wal.cache"),
+            ];
+            if unowned {
+                std::fs::create_dir(&dir).unwrap();
+                sentinels.extend([
+                    dir.join("wal.cache"),
+                    dir.join("snapshot.cache"),
+                    dir.join("owner"),
+                ]);
+            }
+            for p in &sentinels {
+                std::fs::write(p, b"unrelated").unwrap();
+            }
+            let opts = || Options {
+                cache_policy: policy,
+                ..Options::new(root.path())
+            };
+            let store = Arc::new(Store::new());
+            let mut replica = Replica::open(store.clone(), History, opts()).unwrap();
+            let mut w = WalTier::open(store.clone(), History, opts()).unwrap();
+            for _ in 0..3 {
+                w.write(b"x").unwrap();
+                ready(&mut w);
+                w.flush().unwrap();
+                replica.refresh().unwrap();
+                replica.checkpoint_cache();
+            }
+            for p in sentinels {
+                assert_eq!(std::fs::read(p).unwrap(), b"unrelated");
+            }
+            assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 3);
+            cold(&store, b"xxx");
+        }
+    }
 }
