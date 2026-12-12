@@ -86,10 +86,10 @@ Use deterministic channel schedules, a recording object store and the independen
 
 | Status | Type | Item | Evidence / Gap |
 | --- | --- | --- | --- |
-| Incomplete | Scope | 4A. Reject invalid transitions | Missing checks in refresh. |
-| Incomplete | Work | 4B. Prepare each attempt from intent | Missing API, allocation helper and retry guidance. |
-| Incomplete | Test | 4C. Cover transitions and decisions | Missing two-writer tests and example. |
-| Incomplete | Gate | 4D. Confirm history and attempts | Missing unchanged-handle, final range and CAS evidence. |
+| Complete | Scope | 4A. Reject invalid transitions | `WalImage::validate_successor` runs before replay. `tests/identity.rs` checks repeated rejection, stable cache and forward folds. |
+| Complete | Work | 4B. Prepare each attempt from intent | `WalTier::write_batch_with` shares the append loop. `WriteError`, README and `examples/batch.rs` document intent and late success. |
+| Complete | Test | 4C. Cover transitions and decisions | `tests/outcomes.rs` checks the encoded IDs, callback counts, limits and outcomes. The delayed install in `tests/concurrency.rs` uses the builder once. |
+| Complete | Gate | 4D. Confirm history and attempts | 61 tests passed across identity, outcomes, concurrency and waltier. Both example budgets returned `1..3` with IDs 0, 1, 2. Clippy passed. |
 
 ## Phase 5 — Bound recovery work and retained memory
 

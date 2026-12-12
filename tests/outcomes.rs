@@ -601,3 +601,94 @@ fn drop_after_uncertain_fold_install_preserves_the_live_snapshot() {
         );
     }
 }
+
+#[test]
+fn retry_intent_after_a_final_conflict_or_within_the_attempt_budget() {
+    for budget in [1, 2] {
+        let store = Arc::new(ScriptStore::default());
+        let (mut first, _dir) = writer(&store, App::new(Mode::Abort));
+        let app = App::new(Mode::Abort);
+        let reconciles = app.reconciles.clone();
+        let mut second = WalTier::open(
+            store.clone(),
+            app,
+            Options {
+                max_write_attempts: budget,
+                ..Options::default()
+            },
+        )
+        .unwrap();
+        first.write_batch(batch(0, 1)).unwrap();
+        store.script([]);
+        let mut observed = Vec::new();
+        let mut allocate = |state: &Vec<u64>| {
+            observed.push(state.len());
+            batch(state.len() as u64, 2)
+        };
+        let result = second.write_batch_with(&mut allocate);
+        let accepted = if budget == 1 {
+            let error = result.unwrap_err();
+            assert!(matches!(
+                error.source,
+                WalError::Contention { attempts: 1, .. }
+            ));
+            assert_eq!(error.outcome, MutationOutcome::NotApplied);
+            assert_eq!(error.entries, batch(0, 2));
+            assert_eq!(second.state(), &[0]);
+            assert_eq!(store.puts.load(Ordering::SeqCst), 1);
+            second.write_batch_with(allocate).unwrap()
+        } else {
+            result.unwrap()
+        };
+        assert_eq!(observed, [0, 1]);
+        assert_eq!(reconciles.load(Ordering::SeqCst), 0);
+        assert_eq!(store.puts.load(Ordering::SeqCst), 2);
+        assert_eq!(accepted, 1..3);
+        assert_cold(&store, &[0, 1, 2]);
+        let raw = store.get("wal").unwrap().unwrap().data;
+        let mut expected = b"WTL1\x00\x03\x00\x00\x00".to_vec();
+        for id in 0_u64..3 {
+            expected.extend_from_slice(&8_u32.to_le_bytes());
+            expected.extend_from_slice(&id.to_le_bytes());
+        }
+        assert_eq!(raw, expected);
+    }
+}
+
+#[test]
+fn prepared_batches_stop_on_empty_limit_or_unknown_and_retain_the_last_candidate() {
+    let store = Arc::new(ScriptStore::default());
+    let mut wal = WalTier::open(
+        store.clone(),
+        App::new(Mode::Abort),
+        Options {
+            max_live_entries: 2,
+            ..Options::default()
+        },
+    )
+    .unwrap();
+    store.script([]);
+    assert_eq!(wal.write_batch_with(|_| vec![]).unwrap(), 0..0);
+    let err = wal.write_batch_with(|_| batch(0, 3)).unwrap_err();
+    assert!(matches!(err.source, WalError::LimitExceeded { .. }));
+    assert_eq!(err.entries, batch(0, 3));
+    assert_eq!(store.puts.load(Ordering::SeqCst), 0);
+
+    let (mut other, _dir) = writer(&store, App::new(Mode::Abort));
+    other.write_batch(batch(0, 1)).unwrap();
+    // First CAS sees a real conflict, then the response to the new ID is lost.
+    store.script([Action::Conflict, Action::Unknown]);
+    let mut calls = 0;
+    let err = wal
+        .write_batch_with(|state| {
+            calls += 1;
+            batch(state.len() as u64, 1)
+        })
+        .unwrap_err();
+    assert_eq!(err.outcome, MutationOutcome::Unknown);
+    assert_eq!(err.entries, batch(1, 1));
+    assert_eq!(calls, 2);
+    assert_eq!(store.puts.load(Ordering::SeqCst), 2);
+    assert_eq!(wal.state(), &[0]);
+    assert_cold(&store, &[0, 1]);
+}

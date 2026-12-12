@@ -81,16 +81,20 @@ Commits are serialized by the etag chain at roughly one per store round trip; ba
 
 Dependent operations must be rebuilt together. For example, allocating two IDs against `next_id = 7` should produce `[7, 8]`; if another writer allocates `7`, rebuild the batch as `[8, 9]`. Independent per-entry callbacks would both see `next_id = 8` and could both allocate `8`.
 
+Use `write_batch_with` to derive bytes from the same state that supplies the CAS version. The builder runs before the first attempt and after each confirmed conflict with attempts remaining. It replaces `reconcile_batch` for this call. It must be deterministic and free of external effects. An empty result returns an empty range without checking freshness.
+
 ```rust
-fn reconcile_batch(&self, state: &Self::State, pending: &[Vec<u8>]) -> ReconcileBatch {
-    let first = state.next_id;
-    ReconcileBatch::Replace(
-        (0..pending.len()).map(|i| (first + i as u64).to_le_bytes().to_vec()).collect()
-    )
-}
+let count = 2;
+let lsns = wal.write_batch_with(|state| {
+    (state.next_id..state.next_id + count)
+        .map(|id| id.to_le_bytes().to_vec())
+        .collect()
+})?;
 ```
 
-This example treats each pending entry as a request for one allocation. Real commands should preserve their request IDs and other intent when rewriting. `cargo run --example batch` runs the complete two-writer allocation example. The callback returns a complete candidate without mutating committed state or requiring `State: Clone`.
+**Retry the intent after contention.** `NotApplied` says the previous mutation did not land. Its bytes may already be stale. In the example, resubmit the count so the next call derives fresh IDs. [The allocation example](examples/batch.rs) exercises both a conflict handled internally and a fresh call after exhaustion. Raw `write` and `write_batch` accept prebuilt commands and only invoke reconciliation after a conflict.
+
+An `Unknown` PUT can still take effect after a refresh that did not observe it. Preserve stable request IDs and use application-level deduplication or resolve the outcome before resubmitting.
 
 ### Compaction
 
@@ -125,6 +129,8 @@ Plain drop does not wait: a detached compactor may finish uploading a snapshot, 
 ### Replicas
 
 `Replica::open` bootstraps from the same objects and `refresh()` polls with a conditional GET — a cheap 304 when nothing changed. A replica that fell behind a fold rebuilds from the snapshot via your `restore`. `state()` is the last observed committed prefix, not a fresh or linearizable read; call `refresh()` to observe a newer prefix. Writers have the same freshness rule. Replicas never write.
+
+Both handles reject a retreating tip or snapshot, a replacement snapshot at the same boundary, or changes to overlapping entries as `Corrupt` before adopting a new version. These checks detect some external restores and overwrites. They cannot verify entries hidden by a newer snapshot or detect a rollback on a fresh open. Preserve the store contract and exclusive ownership of the log keys.
 
 ### The tiers
 

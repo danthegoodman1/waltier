@@ -121,6 +121,25 @@ impl WalImage {
         self.entries.iter().map(|e| e.len() as u64).sum()
     }
 
+    /// A fold can hide earlier entries. Check every part of our history
+    /// that a later version must still expose before applying its suffix.
+    pub fn validate_successor(&self, next: &Self) -> Result<(), WalError> {
+        if next.next_lsn() < self.next_lsn() || next.first_lsn() < self.first_lsn() {
+            return Err(WalError::Corrupt("WAL tip or snapshot regressed".into()));
+        }
+        if next.first_lsn() == self.first_lsn() && next.snapshot != self.snapshot {
+            return Err(WalError::Corrupt(
+                "snapshot replaced at the same LSN".into(),
+            ));
+        }
+        for ((lsn, old), new) in self.entries_from(next.first_lsn()).zip(&next.entries) {
+            if old != new.as_slice() {
+                return Err(WalError::Corrupt(format!("entry changed at LSN {lsn}")));
+            }
+        }
+        Ok(())
+    }
+
     /// Entries with LSN >= `lsn`, in order.
     pub fn entries_from(&self, lsn: Lsn) -> impl Iterator<Item = (Lsn, &[u8])> {
         let first = self.first_lsn();

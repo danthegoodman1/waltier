@@ -668,7 +668,16 @@ fn uncertain_install_stays_live_until_a_new_version_fences_it() {
         w.compact_now();
         w.wait_for_compaction().unwrap();
         store.hold.store(true, Ordering::SeqCst);
-        let error = w.write(b"y").unwrap_err();
+        let mut calls = 0;
+        let error = w
+            .write_batch_with(|state| {
+                calls += 1;
+                assert_eq!(state.len(), 1);
+                vec![b"y".to_vec()]
+            })
+            .unwrap_err();
+        assert_eq!(calls, 1);
+        assert_eq!(error.entries, [b"y".to_vec()]);
         assert_eq!(error.outcome, MutationOutcome::Unknown);
         let (etag, data) = store.request.lock().unwrap().take().unwrap();
         let (_, candidate) = support::parse_image(&data).unwrap().snapshot.unwrap();

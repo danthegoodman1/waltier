@@ -110,6 +110,9 @@ pub enum WalError {
 #[derive(Debug, Error)]
 #[error("{source} (append outcome: {outcome:?})")]
 pub struct WriteError {
+    /// These bytes can be stale after a conflict even for `NotApplied`.
+    /// Rebuild state-dependent commands from intent with [`crate::WalTier::write_batch_with`].
+    /// Resolve unknown outcomes using application request IDs before retrying.
     pub entries: Vec<Vec<u8>>,
     #[source]
     pub source: WalError,

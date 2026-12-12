@@ -405,6 +405,7 @@ impl<A: WalApp> Core<A> {
                 CondGet::Changed(s) => s,
             };
             let remote = WalImage::decode_for(&stored.data, self.opts.limits(), &self.opts.prefix)?;
+            self.image.validate_successor(&remote)?;
             let my_next = self.image.next_lsn();
             if remote.first_lsn() <= my_next {
                 for (lsn, entry) in remote.entries_from(my_next) {
@@ -486,7 +487,9 @@ impl<A: WalApp> WalTier<A> {
     /// Append one entry and return its LSN. Uses whole-batch reconciliation but
     /// rejects a replacement containing anything other than one entry.
     pub fn write(&mut self, entry: impl Into<Vec<u8>>) -> Result<Lsn, WriteError> {
-        Ok(self.append(vec![entry.into()], true)?.start)
+        Ok(self
+            .append(vec![entry.into()], true, A::reconcile_batch)?
+            .start)
     }
 
     /// Append an atomic batch in one CAS and return the final accepted range.
@@ -498,13 +501,32 @@ impl<A: WalApp> WalTier<A> {
         &mut self,
         entries: Vec<Vec<u8>>,
     ) -> Result<std::ops::Range<Lsn>, WriteError> {
-        self.append(entries, false)
+        self.append(entries, false, A::reconcile_batch)
+    }
+
+    /// Build an atomic batch from committed state and captured request intent.
+    /// Runs once initially and again after each confirmed conflict with an
+    /// attempt remaining. This replaces [`WalApp::reconcile_batch`] for this call.
+    /// The builder must be deterministic and free of external effects.
+    ///
+    /// An empty batch returns an empty range without a PUT or a freshness check.
+    /// After contention, retry with the original intent. An uncertain PUT stops
+    /// immediately and [`WriteError::entries`] retains the final candidate.
+    pub fn write_batch_with(
+        &mut self,
+        mut prepare: impl FnMut(&A::State) -> Vec<Vec<u8>>,
+    ) -> Result<std::ops::Range<Lsn>, WriteError> {
+        let entries = prepare(self.state());
+        self.append(entries, false, |_, state, _| {
+            ReconcileBatch::Replace(prepare(state))
+        })
     }
 
     fn append(
         &mut self,
         mut entries: Vec<Vec<u8>>,
         single: bool,
+        mut reconcile: impl FnMut(&A, &A::State, &[Vec<u8>]) -> ReconcileBatch,
     ) -> Result<std::ops::Range<Lsn>, WriteError> {
         self.integrate_compaction();
         for attempt in 1..=self.core.opts.max_write_attempts {
@@ -545,7 +567,7 @@ impl<A: WalApp> WalTier<A> {
                     outcome: MutationOutcome::NotApplied,
                 });
             }
-            match self.core.app.reconcile_batch(&self.core.state, &entries) {
+            match reconcile(&self.core.app, &self.core.state, &entries) {
                 ReconcileBatch::Retry => {}
                 ReconcileBatch::Replace(replacement) => {
                     entries = replacement;

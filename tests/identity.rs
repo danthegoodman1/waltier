@@ -367,3 +367,68 @@ fn offline_filter_skips_nested_logs_unknown_names_and_live_snapshots() {
         );
     }
 }
+
+#[test]
+fn refresh_rejects_rollbacks_and_rewrites_before_adopting_any_changes() {
+    let store = Arc::new(MemoryStore::new());
+    let dir = TempDir::new().unwrap();
+    let mut w = WalTier::open(store.clone(), History, options(&dir, "")).unwrap();
+    w.write(b"A").unwrap();
+    let rollback = store.get("wal").unwrap().unwrap().data;
+    w.write(b"B").unwrap();
+    let original = store.get("wal").unwrap().unwrap().data;
+    let mut reader = Replica::open(store.clone(), History, Options::default()).unwrap();
+    let checkpoint = || std::fs::read(dir.path().join(".waltier-cache-v1/wal.cache")).unwrap();
+    let before = checkpoint();
+    let mut other =
+        WalTier::open(Arc::new(MemoryStore::new()), History, Options::default()).unwrap();
+    other
+        .write_batch(vec![b"X".to_vec(), b"B".to_vec(), b"C".to_vec()])
+        .unwrap();
+    let rewritten = other.store().get("wal").unwrap().unwrap().data;
+    for invalid in [rollback, rewritten] {
+        // An external restore violates the store contract. Even a second
+        // refresh must reject the same version (no validator adoption).
+        store.put("wal", &invalid).unwrap();
+        for _ in 0..2 {
+            assert!(matches!(w.refresh(), Err(WalError::Corrupt(_))));
+            assert!(matches!(reader.refresh(), Err(WalError::Corrupt(_))));
+            assert_eq!(w.state(), b"AB");
+            assert_eq!(reader.state(), b"AB");
+            assert_eq!((w.tip(), reader.tip()), (Some(1), Some(1)));
+            assert_eq!(checkpoint(), before);
+            assert_eq!(w.garbage_status().pending, 0);
+        }
+    }
+    store.put("wal", &original).unwrap();
+    assert!(w.refresh().unwrap());
+    assert_eq!(w.write(b"C").unwrap(), 2);
+    assert!(reader.refresh().unwrap());
+    assert_eq!(reader.state(), b"ABC");
+}
+
+#[test]
+fn snapshot_boundary_can_advance_at_the_same_tip_but_cannot_retreat_or_be_replaced() {
+    let store = Arc::new(MemoryStore::new());
+    let mut owner = WalTier::open(store.clone(), History, Options::default()).unwrap();
+    owner.write(b"A").unwrap();
+    let prior = store.get("wal").unwrap().unwrap().data;
+    let mut writer = WalTier::open(store.clone(), History, Options::default()).unwrap();
+    let mut reader = Replica::open(store.clone(), History, Options::default()).unwrap();
+    assert!(owner.compact_now());
+    owner.flush().unwrap();
+    assert!(writer.refresh().unwrap());
+    assert!(reader.refresh().unwrap());
+    let live = snapshot_key(store.as_ref());
+    for invalid in [prior, snapshot_image("snap/00000000000000000000-ab-0")] {
+        store.put("wal", &invalid).unwrap();
+        assert!(matches!(writer.refresh(), Err(WalError::Corrupt(_))));
+        assert!(matches!(reader.refresh(), Err(WalError::Corrupt(_))));
+        assert_eq!(writer.stats().snapshot_lsn, Some(0));
+        assert_eq!(reader.stats().snapshot_lsn, Some(0));
+        assert_eq!(writer.state(), b"A");
+        assert_eq!(reader.state(), b"A");
+        assert_eq!(writer.garbage_status().pending, 0);
+        assert!(store.get(&live).unwrap().is_some());
+    }
+}
