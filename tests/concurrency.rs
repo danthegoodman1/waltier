@@ -622,3 +622,81 @@ fn reader_retries_after_old_snapshot_is_deleted_between_wal_and_snapshot_gets() 
     drop(reader);
     recording.offline_sweep();
 }
+
+/// Model a store that times out *before* applying the request. The test
+/// chooses the linearization point explicitly, after an intervening GET.
+#[derive(Default)]
+struct DeferredInstall {
+    inner: waltier::MemoryStore,
+    hold: AtomicBool,
+    request: Mutex<Option<(String, Vec<u8>)>>,
+}
+impl ObjectStore for DeferredInstall {
+    fn get(&self, key: &str) -> Result<Option<Stored>, StoreError> {
+        self.inner.get(key)
+    }
+    fn put_if_match(
+        &self,
+        key: &str,
+        etag: Option<&str>,
+        data: &[u8],
+    ) -> Result<CondPut, StoreError> {
+        if key == "wal" && self.hold.swap(false, Ordering::SeqCst) {
+            *self.request.lock().unwrap() = Some((etag.unwrap().to_owned(), data.to_vec()));
+            return Err(StoreError::new("server has yet to decide"));
+        }
+        self.inner.put_if_match(key, etag, data)
+    }
+    fn put(&self, key: &str, data: &[u8]) -> Result<String, StoreError> {
+        self.inner.put(key, data)
+    }
+    fn delete(&self, key: &str) -> Result<(), StoreError> {
+        self.inner.delete(key)
+    }
+}
+
+#[test]
+fn uncertain_install_stays_live_until_a_new_version_fences_it() {
+    for competing in [false, true] {
+        let store = Arc::new(DeferredInstall::default());
+        let options = || Options {
+            max_image_bytes: 128,
+            ..Options::default()
+        };
+        let mut w = WalTier::open(store.clone(), MANUAL, options()).unwrap();
+        w.write(b"x").unwrap();
+        w.compact_now();
+        w.wait_for_compaction().unwrap();
+        store.hold.store(true, Ordering::SeqCst);
+        let error = w.write(b"y").unwrap_err();
+        assert_eq!(error.outcome, MutationOutcome::Unknown);
+        let (etag, data) = store.request.lock().unwrap().take().unwrap();
+        let (_, candidate) = support::parse_image(&data).unwrap().snapshot.unwrap();
+        assert!(!w.refresh().unwrap());
+        w.collect_garbage().unwrap();
+        assert!(store.get(&candidate).unwrap().is_some());
+        assert!(w.has_pending_fold());
+        if competing {
+            let mut other = WalTier::open(store.clone(), MANUAL, options()).unwrap();
+            other.write(vec![1; 60]).unwrap();
+            assert!(w.refresh().unwrap());
+            assert!(w.last_compaction_error().is_some());
+            w.collect_garbage().unwrap();
+        }
+        let outcome = store.inner.put_if_match("wal", Some(&etag), &data).unwrap();
+        assert_eq!(matches!(outcome, CondPut::PreconditionFailed), competing);
+        assert_eq!(w.refresh().unwrap(), !competing);
+        w.collect_garbage().unwrap();
+        assert_eq!(store.get(&candidate).unwrap().is_some(), !competing);
+        let cold = Replica::open(store, MANUAL, options()).unwrap();
+        assert_eq!(w.state(), cold.state());
+        assert_eq!(
+            cold.state()[1],
+            if competing {
+                vec![1; 60]
+            } else {
+                b"y".to_vec()
+            }
+        );
+    }
+}

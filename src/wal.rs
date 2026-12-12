@@ -506,7 +506,7 @@ impl<A: WalApp> WalTier<A> {
         mut entries: Vec<Vec<u8>>,
         single: bool,
     ) -> Result<std::ops::Range<Lsn>, WriteError> {
-        self.sync_compaction();
+        self.integrate_compaction();
         for attempt in 1..=self.core.opts.max_write_attempts {
             let first = self.core.image.next_lsn();
             if entries.is_empty() {
@@ -601,18 +601,27 @@ impl<A: WalApp> WalTier<A> {
     /// Pull changes other instances have written. Returns whether anything
     /// changed.
     pub fn refresh(&mut self) -> Result<bool, WalError> {
-        self.sync_compaction();
+        self.integrate_compaction();
+        self.refresh_image()
+    }
+
+    fn refresh_image(&mut self) -> Result<bool, WalError> {
         let refreshed = self.core.refresh()?;
-        self.discard_superseded_fold();
-        self.queue_superseded(refreshed.superseded);
+        if refreshed.changed {
+            self.revalidate_fold();
+            if let Some(old) = refreshed.superseded {
+                self.queue_obsolete(old);
+            }
+        }
         Ok(refreshed.changed)
     }
 
     /// Start a compaction regardless of `should_compact`. False means work is
-    /// running/ready, no entries need folding, or thread creation failed (visible
-    /// through `compaction_status`). Starting new work clears a previous failure.
+    /// running/ready, no entries need folding, or preparation failed (including
+    /// an impossible reference size, visible through `compaction_status`).
+    /// Starting new work clears a previous failure.
     pub fn compact_now(&mut self) -> bool {
-        self.sync_compaction();
+        self.integrate_compaction();
         if self.compaction_running()
             || self.has_pending_fold()
             || self.core.image.entries.is_empty()
@@ -631,13 +640,12 @@ impl<A: WalApp> WalTier<A> {
             });
             self.finish_compaction(outcome);
         }
-        self.discard_superseded_fold();
         self.current_compaction_status()
     }
 
     /// Observe completed background work without waiting for running work.
     pub fn compaction_status(&mut self) -> Result<CompactionStatus, WalError> {
-        self.sync_compaction();
+        self.integrate_compaction();
         self.current_compaction_status()
     }
 
@@ -790,9 +798,7 @@ impl<A: WalApp> WalTier<A> {
                 Ok(true)
             }
             CondPut::PreconditionFailed => {
-                let refreshed = self.core.refresh()?;
-                self.discard_superseded_fold();
-                self.queue_superseded(refreshed.superseded);
+                self.refresh_image()?;
                 Ok(false)
             }
         }
@@ -818,47 +824,38 @@ impl<A: WalApp> WalTier<A> {
         }
     }
 
-    /// Queue a snapshot object the WAL has stopped referencing — ours when
-    /// an install PUT landed but reported failure, or a remote writer's that
-    /// its own fold replaced. Idempotent: whoever folded may have collected
-    /// it already.
-    fn queue_superseded(&mut self, superseded: Option<SnapshotRef>) {
-        if let Some(sr) = superseded {
-            self.queue_obsolete(sr);
-        }
-    }
-
-    /// Method preamble: fold in a finished compaction and re-check the
-    /// pending fold against the current image.
-    fn sync_compaction(&mut self) {
-        self.integrate_compaction();
-        self.discard_superseded_fold();
-    }
-
-    /// Drop a pending fold the image has moved past. Normally a remote
-    /// compaction won and our snapshot object is an orphan to delete. The
-    /// exception: when the image references the fold's own key, our install
-    /// PUT landed even though it reported failure, so keep that snapshot —
-    /// deleting it would destroy the live snapshot.
-    fn discard_superseded_fold(&mut self) {
+    /// Recheck only on worker completion or after adopting a new WAL.
+    /// A ready fold always rides the next accepted local PUT. Therefore
+    /// an oversized tail here either predates the first install attempt or
+    /// comes from a newer version that fences any earlier uncertain install.
+    /// An unchanged GET never licenses disposal of a pending candidate.
+    fn revalidate_fold(&mut self) {
         let Compaction::Ready(f) = &self.compaction else {
             return;
         };
-        if f.applies_to(&self.core.image) {
+        let image = &self.core.image;
+        if image.snapshot.as_ref() == Some(f) {
+            self.compaction = Compaction::Installed;
             return;
         }
-        let installed = self.core.image.snapshot.as_ref().is_some_and(|s| s == f);
-        let status = if installed {
-            Compaction::Installed
+        let status = if f.applies_to(image) {
+            let skip = (f.lsn + 1 - image.first_lsn()) as usize;
+            // Exclude any incoming batch. Its rejection alone must leave
+            // a usable fold available for flush.
+            match image.view_layout(Some(f), skip, &[], self.core.opts.limits()) {
+                Ok(_) => return,
+                Err(e) => Compaction::Failed(format!(
+                    "cannot install {}: {e}. Retry compact_now with the current tail",
+                    f.key()
+                )),
+            }
         } else {
             Compaction::Superseded
         };
         let Compaction::Ready(f) = std::mem::replace(&mut self.compaction, status) else {
             unreachable!("checked ready")
         };
-        if !installed {
-            self.queue_obsolete(f);
-        }
+        self.queue_obsolete(f);
     }
 
     fn integrate_compaction(&mut self) {
@@ -888,7 +885,7 @@ impl<A: WalApp> WalTier<A> {
                 CompactOutcome::Failed(message) => Compaction::Failed(message),
             }
         };
-        self.discard_superseded_fold();
+        self.revalidate_fold();
     }
 
     /// Called after each successful write. `compact_now` re-verifies
@@ -905,6 +902,17 @@ impl<A: WalApp> WalTier<A> {
     }
 
     fn spawn_compaction(&mut self) -> bool {
+        let tip = self.core.image.tip().expect("checked nonempty");
+        let prefix = self.core.opts.prefix.clone();
+        // unique_id emits exactly 32 hex digits. Avoid copying the entries,
+        // starting a worker or uploading a snapshot that can never fit.
+        let key = format!("{prefix}snap/{tip:020}-{:032x}", 0);
+        if let Err(e) = WalImage::folded_header_size(key.len())
+            .and_then(|n| check_limit("WAL image bytes", n, self.core.opts.max_image_bytes))
+        {
+            self.compaction = Compaction::Failed(format!("snapshot reference for LSN {tip}: {e}"));
+            return false;
+        }
         let app = self.core.app.clone();
         let store = self.core.store.clone();
         let cache = self.core.cache.clone();
@@ -926,7 +934,6 @@ impl<A: WalApp> WalTier<A> {
                 data: e.clone(),
             })
             .collect();
-        let prefix = self.core.opts.prefix.clone();
         let max_snapshot_bytes = self.core.opts.max_snapshot_bytes;
         let (tx, rx) = mpsc::channel();
         let handle = std::thread::Builder::new()

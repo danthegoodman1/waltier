@@ -67,10 +67,10 @@ Use deterministic channel schedules, a recording object store and the independen
 
 | Status | Type | Item | Evidence / Gap |
 | --- | --- | --- | --- |
-| Incomplete | Scope | 3A. Share checked sizing | Missing size checks without allocation. |
-| Incomplete | Work | 3B. Allow replacement | Missing explicit failure and safe candidate disposition. |
-| Incomplete | Test | 3C. Cover lag and uncertainty | Missing boundary and race tests. |
-| Incomplete | Gate | 3D. Recover in place | Missing cold replay, object and LSN assertions. |
+| Complete | Scope | 3A. Share checked sizing | `WalImage::view_layout` and `folded_header_size` share checks. `impossible_reference_fails_before_upload_but_append_only_still_works` checks PUT counts. |
+| Complete | Work | 3B. Allow replacement | `revalidate_fold` checks just the retained tail at worker completion and after refresh. `oversized_batch_keeps_the_installable_fold` checks the batch-only case. |
+| Complete | Test | 3C. Cover lag and uncertainty | `tests/limits.rs` covers the held 128-byte and competing 1 MiB cases. `tests/concurrency.rs` defers an unknown CAS until after refresh and cleanup. |
+| Complete | Gate | 3D. Recover in place | 70 tests passed in each of debug and release across the library, limits, outcomes and concurrency. The new tests assert LSN 2, LSN 15,421, object identities and cold recovery. |
 
 ## Phase 4 — Bind decisions to observed history
 

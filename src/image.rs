@@ -136,16 +136,24 @@ impl WalImage {
         self.encode_view(None, 0, &[], limits)
     }
 
+    /// A fold needs room for its reference even when it covers every entry.
+    pub fn folded_header_size(key_bytes: usize) -> Result<usize, WalError> {
+        check_limit("snapshot key bytes", key_bytes, u32::MAX as usize)?;
+        (9usize + 12)
+            .checked_add(key_bytes)
+            .ok_or(WalError::LsnExhausted)
+    }
+
     /// Validate the entire candidate before allocation or publication. The
     /// authoritative WTL1 layout is unchanged; narrowing conversions below are
     /// safe only after these checks.
-    pub fn encode_view(
+    pub fn view_layout(
         &self,
         snapshot: Option<&SnapshotRef>,
         skip: usize,
         extra: &[Vec<u8>],
         limits: ImageLimits,
-    ) -> Result<Vec<u8>, WalError> {
+    ) -> Result<(usize, u32), WalError> {
         let snapshot = snapshot.or(self.snapshot.as_ref());
         let Some(count) = self
             .entries
@@ -159,19 +167,11 @@ impl WalImage {
         if check_lsn(snapshot, count).is_none() {
             return Err(WalError::LsnExhausted);
         }
-        let mut size = 9usize;
-        if let Some(s) = snapshot {
-            check_limit("snapshot key bytes", s.key.len(), u32::MAX as usize)?;
-            let Some(next_size) = size
-                .checked_add(12)
-                .and_then(|n| n.checked_add(s.key.len()))
-            else {
-                return Err(WalError::LsnExhausted);
-            };
-            size = next_size;
-        }
-        let entries = self.entries.iter().skip(skip).chain(extra.iter());
-        for e in entries.clone() {
+        let mut size = match snapshot {
+            Some(s) => Self::folded_header_size(s.key.len())?,
+            None => 9,
+        };
+        for e in self.entries.iter().skip(skip).chain(extra.iter()) {
             check_limit("entry bytes", e.len(), u32::MAX as usize)?;
             // Construct errors only on failure. Eager `ok_or` can make the
             // compiler drop a WalError on every successful entry check.
@@ -181,6 +181,18 @@ impl WalImage {
             size = next_size;
         }
         check_limit("WAL image bytes", size, limits.bytes)?;
+        Ok((size, count as u32))
+    }
+
+    pub fn encode_view(
+        &self,
+        snapshot: Option<&SnapshotRef>,
+        skip: usize,
+        extra: &[Vec<u8>],
+        limits: ImageLimits,
+    ) -> Result<Vec<u8>, WalError> {
+        let (size, count) = self.view_layout(snapshot, skip, extra, limits)?;
+        let snapshot = snapshot.or(self.snapshot.as_ref());
         let mut out = Vec::with_capacity(size);
         out.extend_from_slice(MAGIC);
         match snapshot {
@@ -192,8 +204,8 @@ impl WalImage {
                 out.extend_from_slice(s.key.as_bytes());
             }
         }
-        out.extend_from_slice(&(count as u32).to_le_bytes());
-        for e in entries {
+        out.extend_from_slice(&count.to_le_bytes());
+        for e in self.entries.iter().skip(skip).chain(extra.iter()) {
             out.extend_from_slice(&(e.len() as u32).to_le_bytes());
             out.extend_from_slice(e);
         }

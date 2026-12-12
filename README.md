@@ -94,6 +94,8 @@ This example treats each pending entry as a request for one allocation. Real com
 
 ### Compaction
 
+A fold must fit the image budget together with the entries written after it started. If the reference cannot fit by itself, `compact_now()` returns false before starting a worker and records a maintenance failure. If a growing tail makes an uploaded fold unusable, `wait_for_compaction()` or `flush()` reports the failure with the candidate key and required bytes. Call `compact_now()` again on the same handle to fold the extended prefix. An oversized incoming batch alone leaves an otherwise usable fold ready for `flush()`.
+
 When `should_compact` fires, a background thread runs `compact` and uploads an immutable snapshot. The fold installs on the writer's **next PUT** or an explicit `flush()`, sharing the append's CAS. Snapshot construction, upload, and snapshot-cache publication run on the compactor. A prepared fold's installing append makes one WAL CAS and queues obsolete snapshots without issuing remote DELETEs. Starting compaction still copies live entries; the small-metadata workload and measured costs are documented in [PERFORMANCE.md](PERFORMANCE.md). A fold superseded by a remote compaction is discarded. Replicas never compact.
 
 Maintenance results are explicit:
